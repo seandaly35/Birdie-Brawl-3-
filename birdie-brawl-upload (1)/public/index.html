@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1a2e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Birdie Brawl" />
+  <title>Birdie Brawl — Golf with your friends</title>
+  <meta name="description" content="Real-time multiplayer golf with your friends. Create a room, share the link, tee off. No app, no account." />
+  <meta property="og:title" content="⛳ Birdie Brawl — come golf with me!" />
+  <meta property="og:description" content="Join my private golf room. Works on any phone or computer — no app, no account." />
+  <meta property="og:image" content="/og.png" />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- ============ HOME ============ -->
+  <section id="screen-home" class="screen active">
+    <div class="home-wrap">
+      <header class="logo">
+        <svg class="logo-mark" viewBox="0 0 120 120" aria-hidden="true">
+          <defs>
+            <radialGradient id="lgBall" cx="38%" cy="32%" r="70%"><stop offset="0" stop-color="#fff"/><stop offset=".7" stop-color="#e9eef5"/><stop offset="1" stop-color="#a9b6c8"/></radialGradient>
+            <linearGradient id="lgSwoosh" x1="0" x2="1"><stop offset="0" stop-color="#ff4757"/><stop offset="1" stop-color="#ffd32a"/></linearGradient>
+          </defs>
+          <path d="M8 84 C 30 70, 52 92, 70 72" stroke="url(#lgSwoosh)" stroke-width="10" fill="none" stroke-linecap="round" opacity=".95"/>
+          <path d="M2 100 C 26 86, 46 104, 62 90" stroke="url(#lgSwoosh)" stroke-width="6" fill="none" stroke-linecap="round" opacity=".6"/>
+          <circle cx="70" cy="52" r="36" fill="url(#lgBall)" stroke="#0b1a2e" stroke-width="5"/>
+          <g fill="#c3cddb"><circle cx="58" cy="40" r="3.4"/><circle cx="71" cy="36" r="3.4"/><circle cx="84" cy="42" r="3.4"/><circle cx="62" cy="54" r="3.4"/><circle cx="76" cy="50" r="3.4"/><circle cx="89" cy="56" r="3.4"/><circle cx="68" cy="67" r="3.4"/><circle cx="82" cy="66" r="3.4"/></g>
+          <path d="M96 14 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4z" fill="#ffd32a" stroke="#0b1a2e" stroke-width="2.5" stroke-linejoin="round"/>
+        </svg>
+        <h1 class="wordmark"><span class="w1">BIRDIE</span><span class="w2">BRAWL</span></h1>
+        <p class="tagline">Real-time golf with your friends. No app. No account.</p>
+      </header>
+
+      <div class="card home-card">
+        <div id="invite-banner" class="invite hidden">
+          <div class="invite-title">🎟️ You're invited!</div>
+          <div class="invite-sub" id="invite-sub">Room</div>
+        </div>
+        <div class="profile">
+          <button class="avatar-btn" id="avatar-preview" aria-label="Customize your golfer"></button>
+          <div class="profile-fields">
+            <label class="lbl" for="name-input">Your name</label>
+            <input id="name-input" maxlength="16" placeholder="e.g. Tiger Jr." autocomplete="nickname" enterkeyhint="go" />
+            <button class="link-btn" id="customize-btn">🎨 Customize golfer</button>
+          </div>
+        </div>
+        <div id="customizer" class="customizer hidden">
+          <div class="cz-row"><span class="cz-lbl">Color</span><div class="swatches" id="cz-colors"></div></div>
+          <div class="cz-row"><span class="cz-lbl">Hat</span><div class="chips" id="cz-hats"></div></div>
+          <div class="cz-row"><span class="cz-lbl">Face</span><div class="chips" id="cz-faces"></div></div>
+        </div>
+        <div id="home-actions">
+          <button class="btn btn-primary btn-xl" id="btn-join-invite" hidden>Join Game ⛳</button>
+          <button class="btn btn-primary btn-xl" id="btn-create">Create Private Room</button>
+          <div class="or"><span>or join with a code</span></div>
+          <form class="join-row" id="join-form">
+            <input id="code-input" maxlength="5" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" inputmode="text" />
+            <button class="btn btn-secondary" type="submit">Join</button>
+          </form>
+        </div>
+        <p class="err" id="home-err"></p>
+      </div>
+      <nav class="home-links">
+        <button class="pill" data-open="howto">❓ How to play</button>
+        <button class="pill" data-open="records">🏆 Records</button>
+        <button class="pill" data-open="history">📜 My matches</button>
+      </nav>
+    </div>
+  </section>
+
+  <!-- ============ LOBBY ============ -->
+  <section id="screen-lobby" class="screen">
+    <div class="lobby-wrap">
+      <div class="lobby-head card">
+        <button class="icon-btn" id="lobby-leave" aria-label="Leave room">✕</button>
+        <div class="room-code-block">
+          <div class="lbl">ROOM CODE</div>
+          <div class="room-code" id="room-code">-----</div>
+        </div>
+        <div class="share-btns">
+          <button class="btn btn-primary" id="btn-share">📲 Invite friends</button>
+          <button class="btn btn-ghost" id="btn-copy">🔗 Copy link</button>
+        </div>
+      </div>
+      <div class="lobby-grid">
+        <div class="card players-card">
+          <div class="card-title">Golfers <span id="player-count">1/8</span></div>
+          <div class="players" id="players"></div>
+        </div>
+        <div class="card settings-card">
+          <div class="card-title">Game <span class="host-note" id="host-note"></span></div>
+          <div class="modes" id="modes"></div>
+          <div class="card-subtitle">Course</div>
+          <div class="courses" id="courses"></div>
+          <div class="card-subtitle" id="holes-label">Holes</div>
+          <div class="seg" id="holes"></div>
+        </div>
+      </div>
+      <div class="lobby-foot">
+        <button class="btn btn-ghost" id="lobby-chat-btn">💬 Chat <span class="badge hidden" id="lobby-unread">0</span></button>
+        <button class="btn btn-primary btn-xl" id="btn-start">Tee Off! ⛳</button>
+        <div class="wait-host hidden" id="wait-host">Waiting for the host to start… 🏌️</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ GAME HUD ============ -->
+  <section id="screen-game" class="screen">
+    <div class="hud-top">
+      <div class="hole-pill" id="hole-pill">
+        <div class="hp-num" id="hp-num">1</div>
+        <div class="hp-info"><div class="hp-name" id="hp-name">Hole</div><div class="hp-meta" id="hp-meta">Par 4 · 380 yd</div></div>
+      </div>
+      <div class="timer hidden" id="timer">0:30</div>
+      <div class="wind" id="wind" title="Wind"><div class="wind-arrow" id="wind-arrow">➤</div><div class="wind-mph" id="wind-mph">0</div></div>
+    </div>
+    <div class="board" id="board"></div>
+    <div class="feed" id="feed"></div>
+    <div class="banner hidden" id="banner"></div>
+    <div class="toast-wrap" id="toasts"></div>
+    <div class="intro hidden" id="intro"></div>
+    <div class="spectate hidden" id="spectate"></div>
+
+    <div class="hud-bottom">
+      <div class="power hidden" id="power"><div class="power-fill" id="power-fill"></div><div class="power-txt" id="power-txt">0%</div></div>
+      <div class="hint hidden" id="hint">👆 Drag back from anywhere, aim, and release to swing</div>
+      <div class="shotinfo" id="shotinfo"></div>
+      <div class="clubs" id="clubs"></div>
+      <div class="actions">
+        <button class="round-btn hidden" id="btn-powerup" aria-label="Power-up">⚡</button>
+        <button class="round-btn" id="btn-view" aria-label="Toggle overview">🗺️</button>
+        <button class="round-btn" id="btn-emote" aria-label="Emotes">😀</button>
+        <button class="round-btn" id="btn-chat" aria-label="Chat">💬<span class="badge hidden" id="game-unread">0</span></button>
+        <button class="round-btn" id="btn-menu" aria-label="Menu">☰</button>
+      </div>
+    </div>
+    <div class="emote-pop hidden" id="emote-pop"></div>
+  </section>
+
+  <!-- ============ OVERLAYS ============ -->
+  <div class="overlay hidden" id="holeend"></div>
+  <div class="overlay hidden" id="final"></div>
+
+  <aside class="drawer" id="chat">
+    <div class="drawer-head"><b>Room chat</b><button class="icon-btn" id="chat-close" aria-label="Close chat">✕</button></div>
+    <div class="chat-list" id="chat-list"></div>
+    <div class="quick" id="quick"></div>
+    <form class="chat-form" id="chat-form"><input id="chat-input" maxlength="140" placeholder="Talk some (friendly) trash…" autocomplete="off" enterkeyhint="send" /><button class="btn btn-primary" type="submit">Send</button></form>
+  </aside>
+
+  <div class="modal hidden" id="modal"><div class="modal-card"><button class="icon-btn modal-x" id="modal-x" aria-label="Close">✕</button><div id="modal-body"></div></div></div>
+  <div class="sheet hidden" id="menu">
+    <div class="sheet-card">
+      <button class="sheet-btn" id="m-sound">🔊 Sound: On</button>
+      <button class="sheet-btn" id="m-invite">🔗 Copy invite link</button>
+      <button class="sheet-btn" id="m-howto">❓ How to play</button>
+      <button class="sheet-btn host-only" id="m-skip">⏭️ End this hole (host)</button>
+      <button class="sheet-btn host-only" id="m-lobby">🏠 Back to lobby (host)</button>
+      <button class="sheet-btn danger" id="m-leave">🚪 Leave room</button>
+      <button class="sheet-btn" id="m-close">Close</button>
+    </div>
+  </div>
+  <div class="conn hidden" id="conn">Reconnecting…</div>
+  <div class="rotate-tip hidden" id="rotate-tip"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

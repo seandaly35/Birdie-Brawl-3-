@@ -1,0 +1,580 @@
+// Birdie Brawl — authoritative room & match logic.
+import crypto from 'node:crypto';
+import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF } from '../shared/physics.js';
+import { getHole, getCTPHole, getDriveHole, COURSES, MODES, FULL_COURSES } from '../shared/courses.js';
+import { records } from './records.js';
+
+export const MAX_PLAYERS = 8;
+// BB_FAST=1 shrinks every wait so automated tests can play whole matches quickly
+const FAST = process.env.BB_FAST === '1';
+const INTRO_MS = FAST ? 200 : 2600;
+const HOLE_END_MS = FAST ? 300 : 7500;
+const BUSY_SCALE = FAST ? 0.02 : 1;
+const LOBBY_DROP_MS = 60_000;
+const BATTLE_POINTS = [10, 7, 5, 4, 3, 2, 1, 1];
+const EMOTES = ['👏', '😂', '🔥', '😱', '😎', '🐐', '💩', '🎯', '🤡', '🙏', '😭', '🥶', '🫡', '💀', '🏌️', '🐦'];
+const POWERUPS = ['mega', 'laser', 'magnet', 'mulligan'];
+const COLORS = ['#ff4757', '#1ec9ff', '#ffd32a', '#2ed573', '#a55eea', '#ff9f1a', '#ff6bcb', '#3f6bff'];
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+const now = () => Date.now();
+const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+const r1 = (v) => Math.round(v * 10) / 10;
+
+function cleanAvatar(a) {
+  a = a && typeof a === 'object' ? a : {};
+  const pick = (v, list, d) => (list.includes(v) ? v : d);
+  return {
+    color: pick(a.color, COLORS, COLORS[0]),
+    hat: pick(a.hat, ['cap', 'visor', 'beanie', 'crown', 'cowboy', 'none', 'bucket', 'viking', 'propeller'], 'cap'),
+    face: pick(a.face, ['smile', 'cool', 'grin', 'wink', 'shock', 'determined', 'silly', 'happy'], 'smile'),
+  };
+}
+
+export function scoreName(strokes, par) {
+  if (strokes === 1) return 'Hole in One!';
+  const d = strokes - par;
+  return ({ '-4': 'Condor!', '-3': 'Albatross!', '-2': 'Eagle!', '-1': 'Birdie!', 0: 'Par', 1: 'Bogey', 2: 'Double Bogey', 3: 'Triple Bogey' })[d] || (d < 0 ? 'Unreal!' : `+${d}`);
+}
+
+export class Room {
+  constructor(code, io, onEmpty) {
+    this.code = code;
+    this.io = io;
+    this.onEmpty = onEmpty;
+    this.players = new Map();
+    this.order = [];
+    this.hostId = null;
+    this.settings = { mode: 'classic', course: 'tropical', holes: 9 };
+    this.phase = 'lobby';
+    this.holes = [];
+    this.holeIdx = -1;
+    this.hole = null;
+    this.holeStart = 0;
+    this.startAt = 0;
+    this.deadline = 0;
+    this.timers = new Set();
+    this.chat = [];
+    this.history = [];
+    this.matchStats = null;
+    this.created = now();
+    this.lastActive = now();
+    this.seed = crypto.randomInt(1e9);
+    this.rng = mulberry32(this.seed);
+    this._stateTimer = null;
+  }
+
+  // ---------- utilities ----------
+  emit(ev, data) { this.io.to(this.code).emit(ev, data); }
+  later(fn, ms) {
+    const t = setTimeout(() => { this.timers.delete(t); fn(); }, ms);
+    this.timers.add(t);
+    return t;
+  }
+  clearTimers() { for (const t of this.timers) clearTimeout(t); this.timers.clear(); }
+  destroy() { this.clearTimers(); clearTimeout(this._stateTimer); }
+  connectedPlayers() { return this.order.map((id) => this.players.get(id)).filter((p) => p && p.connected); }
+  playersList() { return this.order.map((id) => this.players.get(id)).filter(Boolean); }
+
+  publicPlayer(p) {
+    return {
+      id: p.id, name: p.name, avatar: p.avatar, connected: p.connected, host: p.id === this.hostId,
+      total: p.total, points: p.points, scores: p.scores, holeData: p.holeData, best: p.best,
+      powerup: p.powerup, late: p.late,
+      ball: p.ball ? { x: p.ball.x, y: p.ball.y, strokes: p.ball.strokes, done: p.ball.done, dnf: p.ball.dnf, busyUntil: p.ball.busyUntil, lie: p.ball.lie, magnet: p.ball.magnet } : null,
+    };
+  }
+  state() {
+    return {
+      code: this.code, phase: this.phase, settings: this.settings, hostId: this.hostId,
+      holeIdx: this.holeIdx, holeCount: this.holes.length, startAt: this.startAt, deadline: this.deadline,
+      pars: this.holes.map((h) => h.par), holeNames: this.holes.map((h) => h.name),
+      players: this.playersList().map((p) => this.publicPlayer(p)),
+      standings: this.standings(),
+    };
+  }
+  broadcastState() {
+    clearTimeout(this._stateTimer);
+    this._stateTimer = setTimeout(() => this.emit('state', this.state()), 30);
+  }
+  sysChat(text) {
+    const msg = { id: crypto.randomUUID(), sys: true, text, t: now() };
+    this.chat.push(msg); if (this.chat.length > 40) this.chat.shift();
+    this.emit('chat', msg);
+  }
+
+  // ---------- membership ----------
+  addPlayer(socket, { name, avatar, token }) {
+    this.lastActive = now();
+    if (token) {
+      const existing = this.playersList().find((p) => p.token === token);
+      if (existing) {
+        existing.socketId = socket.id;
+        existing.connected = true;
+        existing.lastSeen = now();
+        if (name) existing.name = clean(name, 16) || existing.name;
+        if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = existing.id;
+        this.broadcastState();
+        return { player: existing, rejoined: true };
+      }
+    }
+    if (this.players.size >= MAX_PLAYERS) return { error: 'This room is full (8 players max).' };
+    const id = crypto.randomUUID().slice(0, 8);
+    const av = cleanAvatar(avatar);
+    const used = new Set(this.playersList().map((p) => p.avatar.color));
+    if (used.has(av.color)) av.color = COLORS.find((c) => !used.has(c)) || av.color;
+    let nm = clean(name, 16) || 'Golfer';
+    const names = new Set(this.playersList().map((p) => p.name.toLowerCase()));
+    let n = 2; const base = nm;
+    while (names.has(nm.toLowerCase())) nm = `${base.slice(0, 13)} ${n++}`;
+    const p = {
+      id, token: crypto.randomBytes(16).toString('hex'), name: nm, avatar: av,
+      socketId: socket.id, connected: true, lastSeen: now(), joined: now(),
+      total: 0, points: 0, scores: [], holeData: [], best: 0, powerup: null, ball: null, late: false,
+      chatTimes: [], prev: null,
+    };
+    if (this.phase === 'playing' || this.phase === 'holeEnd') {
+      // late joiner: missed holes count as a pickup (or zero points)
+      p.late = true;
+      for (let i = 0; i < this.holeIdx; i++) this.applyMissedHole(p, i);
+      if (this.phase === 'playing') this.placeBall(p);
+      else { this.applyMissedHole(p, this.holeIdx); }
+    }
+    this.players.set(id, p);
+    this.order.push(id);
+    if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = id;
+    this.sysChat(`${p.name} joined the room 👋`);
+    this.broadcastState();
+    return { player: p };
+  }
+
+  applyMissedHole(p, i) {
+    const h = this.holes[i]; const mode = this.settings.mode;
+    if (mode === 'classic' || mode === 'mini') { const s = this.cap(h); p.scores[i] = s; p.total += s; p.holeData[i] = { strokes: s, dnf: true }; }
+    else { p.scores[i] = null; p.holeData[i] = { dnf: true, pts: 0 }; }
+  }
+
+  disconnect(socketId) {
+    const p = this.playersList().find((x) => x.socketId === socketId);
+    if (!p) return;
+    p.connected = false; p.lastSeen = now();
+    if (this.hostId === p.id) {
+      const next = this.connectedPlayers()[0];
+      if (next) { this.hostId = next.id; this.sysChat(`${next.name} is now the host 👑`); }
+    }
+    this.broadcastState();
+    if (this.phase === 'lobby' || this.phase === 'finished') {
+      this.later(() => {
+        if (!p.connected && (this.phase === 'lobby' || this.phase === 'finished') && now() - p.lastSeen >= LOBBY_DROP_MS - 100) this.removePlayer(p.id, `${p.name} left`);
+      }, LOBBY_DROP_MS);
+    } else if (this.phase === 'playing') {
+      this.checkHoleDone();
+    }
+    if (!this.connectedPlayers().length) this.onEmpty?.(this);
+  }
+
+  removePlayer(id, why) {
+    const p = this.players.get(id);
+    if (!p) return;
+    this.players.delete(id);
+    this.order = this.order.filter((x) => x !== id);
+    if (why) this.sysChat(why);
+    if (this.hostId === id) this.hostId = this.connectedPlayers()[0]?.id || this.order[0] || null;
+    const s = this.io.sockets.sockets.get(p.socketId);
+    if (s) { s.leave(this.code); s.emit('kicked', { reason: why || 'Removed from room' }); }
+    if (this.phase === 'playing') this.checkHoleDone();
+    this.broadcastState();
+  }
+
+  // ---------- host actions ----------
+  updateSettings(pid, s) {
+    if (pid !== this.hostId || this.phase !== 'lobby') return 'Only the host can change settings in the lobby.';
+    s = s || {};
+    const mode = MODES[s.mode] ? s.mode : this.settings.mode;
+    let course = COURSES[s.course] ? s.course : this.settings.course;
+    if (mode === 'mini') course = 'mini';
+    else if (course === 'mini') course = 'tropical';
+    let holes = Number(s.holes);
+    if (!MODES[mode].holes.includes(holes)) holes = MODES[mode].holes.includes(this.settings.holes) ? this.settings.holes : MODES[mode].def;
+    this.settings = { mode, course, holes };
+    this.broadcastState();
+  }
+
+  startGame(pid) {
+    if (pid !== this.hostId) return 'Only the host can start.';
+    if (this.phase !== 'lobby') return 'Game already running.';
+    if (!this.connectedPlayers().length) return 'No players.';
+    const { mode, course, holes } = this.settings;
+    this.holes = [];
+    if (mode === 'ctp') for (let i = 0; i < holes; i++) this.holes.push(getCTPHole(course, i));
+    else if (mode === 'longest') for (let i = 0; i < holes; i++) this.holes.push(getDriveHole(course, i));
+    else if (mode === 'battle') {
+      for (let i = 0; i < 18 && this.holes.length < holes; i++) { const h = getHole(course, i); if (h.par <= 4) this.holes.push(h); }
+    } else for (let i = 0; i < holes; i++) this.holes.push(getHole(mode === 'mini' ? 'mini' : course, i));
+    // drop disconnected lobby players, reset everyone else
+    for (const p of this.playersList()) if (!p.connected) { this.players.delete(p.id); this.order = this.order.filter((x) => x !== p.id); }
+    for (const p of this.playersList()) Object.assign(p, { total: 0, points: 0, scores: [], holeData: [], best: 0, powerup: null, ball: null, late: false });
+    this.matchStats = { longestDrive: null, closest: null, holeInOnes: [], splashes: {}, trees: {}, eagles: {} };
+    this.phase = 'playing';
+    this.holeIdx = -1;
+    this.emit('game:start', { settings: this.settings, holeCount: this.holes.length });
+    this.sysChat(`🏌️ ${MODES[mode].name} on ${COURSES[course].name} — ${holes} ${MODES[mode].label || 'holes'}. Good luck!`);
+    this.nextHole();
+    return null;
+  }
+
+  backToLobby(pid) {
+    if (pid !== this.hostId) return 'Only the host can do that.';
+    this.clearTimers();
+    this.phase = 'lobby'; this.holeIdx = -1; this.hole = null; this.holes = [];
+    for (const p of this.playersList()) Object.assign(p, { total: 0, points: 0, scores: [], holeData: [], best: 0, powerup: null, ball: null });
+    // clean up players who left
+    for (const p of this.playersList()) if (!p.connected) this.removePlayer(p.id);
+    this.emit('lobby', {});
+    this.broadcastState();
+  }
+
+  kick(pid, target) {
+    if (pid !== this.hostId || target === pid) return 'Only the host can kick.';
+    const p = this.players.get(target);
+    if (p) this.removePlayer(target, `${p.name} was removed by the host`);
+  }
+
+  skipHole(pid) {
+    if (pid !== this.hostId || this.phase !== 'playing') return 'Only the host can skip.';
+    this.sysChat('⏭️ Host ended the hole.');
+    this.endHole();
+  }
+
+  // ---------- hole flow ----------
+  cap(h) { return h.mini ? h.par + 4 : h.par + 5; }
+
+  placeBall(p) {
+    const h = this.hole;
+    p.ball = { x: h.tee.x, y: h.tee.y, strokes: 0, done: false, dnf: false, busyUntil: 0, holedAt: 0, lie: 'tee', magnet: false };
+    p.prev = null;
+  }
+
+  nextHole() {
+    this.clearTimers();
+    this.holeIdx++;
+    if (this.holeIdx >= this.holes.length) return this.finishGame();
+    this.hole = this.holes[this.holeIdx];
+    this.phase = 'playing';
+    this.holeStart = now();
+    this.startAt = this.holeStart + INTRO_MS;
+    const mode = this.settings.mode;
+    const limit = mode === 'battle' ? 100_000 : mode === 'ctp' || mode === 'longest' ? 45_000 : this.hole.mini ? 150_000 : 240_000;
+    this.deadline = this.startAt + limit;
+    for (const p of this.playersList()) { this.placeBall(p); p.ball.lie = surfaceAt(this.hole, p.ball.x, p.ball.y); }
+    // Battle comeback power-ups for whoever is behind
+    if (mode === 'battle' && this.holeIdx > 0) {
+      const ps = this.playersList();
+      const lead = Math.max(...ps.map((p) => p.points));
+      const sorted = [...ps].sort((a, b) => a.points - b.points);
+      sorted.slice(0, Math.max(1, Math.floor(ps.length / 2))).forEach((p) => {
+        if (p.points < lead && !p.powerup) {
+          p.powerup = POWERUPS[Math.floor(this.rng() * POWERUPS.length)];
+          this.emit('powerup', { pid: p.id, type: p.powerup });
+        }
+      });
+    }
+    this.emit('hole:start', {
+      holeIdx: this.holeIdx, holeCount: this.holes.length, hole: this.hole, startAt: this.startAt, deadline: this.deadline,
+      holeStart: this.holeStart, serverNow: now(), double: mode === 'battle' && this.holeIdx === this.holes.length - 1,
+    });
+    this.broadcastState();
+    this.later(() => this.endHole(), this.deadline - now());
+    // players who aren't connected don't hold the hole up
+    this.later(() => this.checkHoleDone(), INTRO_MS + 50);
+  }
+
+  shoot(pid, data) {
+    const p = this.players.get(pid);
+    if (!p || this.phase !== 'playing' || !p.ball) return 'Not your moment.';
+    const t = now();
+    if (t < this.startAt - 150) return 'Hole is starting…';
+    if (p.ball.done) return 'You already finished this hole.';
+    if (t < p.ball.busyUntil - 120) return 'Ball still moving.';
+    if (!data || typeof data !== 'object') return 'Bad shot.';
+    const angle = Number(data.angle), power = Number(data.power);
+    let club = String(data.club || '');
+    if (!Number.isFinite(angle) || !Number.isFinite(power) || power <= 0 || power > 1.0001) return 'Bad shot.';
+    if (!CLUBS[club]) return 'Bad club.';
+    const h = this.hole;
+    if (h.mini) club = 'putter';
+    if (h.drive && club !== 'driver' && club !== 'wood') club = 'driver';
+
+    const opts = { t0: (t - this.holeStart) / 1000, rng: this.rng, isTee: p.ball.strokes === 0 };
+    let used = null;
+    if (data.usePowerup && p.powerup && (p.powerup === 'mega' || p.powerup === 'laser')) {
+      used = p.powerup;
+      if (used === 'mega') opts.powerMult = 1.3;
+      if (used === 'laser') opts.noError = true;
+      p.powerup = null;
+    }
+    if (data.usePowerup && p.powerup === 'magnet') { p.ball.magnet = true; used = 'magnet'; p.powerup = null; }
+    if (p.ball.magnet) opts.cupMult = 2.4;
+
+    const start = { x: p.ball.x, y: p.ball.y };
+    p.prev = { x: p.ball.x, y: p.ball.y, strokes: p.ball.strokes, lie: p.ball.lie };
+    const sim = simulateShot(h, start, { club, angle, power }, opts);
+    const b = p.ball;
+    b.strokes++;
+    let penalty = 0;
+    if (sim.result === 'water' || sim.result === 'oob') { penalty = 1; b.strokes++; }
+    else { b.x = sim.end.x; b.y = sim.end.y; }
+    b.lie = surfaceAt(h, b.x, b.y);
+    b.busyUntil = t + Math.round(sim.duration * 1000 * BUSY_SCALE) + (FAST ? 5 : 250);
+
+    const out = {
+      pid, club, power: r1(power * 100) / 100, angle, path: sim.path, events: sim.events, result: sim.result, penalty,
+      strokes: b.strokes, pos: { x: b.x, y: b.y }, lie: b.lie, duration: sim.duration, at: t, used,
+      errDeg: sim.errDeg, landing: sim.landing, tee: opts.isTee,
+    };
+
+    const mode = this.settings.mode;
+    // stats & records
+    const fin = sim.end;
+    if (sim.result === 'splash' || sim.result === 'water') this.matchStats.splashes[pid] = (this.matchStats.splashes[pid] || 0) + 1;
+    if (sim.events.some((e) => e.type === 'tree')) this.matchStats.trees[pid] = (this.matchStats.trees[pid] || 0) + 1;
+    if (opts.isTee && sim.result === 'rest' && (club === 'driver' || club === 'wood') && (h.par >= 4 || h.drive)) {
+      const yd = h.drive ? Math.max(0, h.tee.y - fin.y) : Math.hypot(fin.x - h.tee.x, fin.y - h.tee.y);
+      const okLie = !SURF[sim.endSurf]?.hazard;
+      if (okLie) {
+        out.drive = Math.round(yd);
+        if (!this.matchStats.longestDrive || yd > this.matchStats.longestDrive.yards) this.matchStats.longestDrive = { pid, name: p.name, yards: Math.round(yd) };
+        const rec = records.tryDrive(h.theme, p.name, Math.round(yd));
+        if (rec) out.record = { kind: 'drive', ...rec };
+      }
+    }
+    if (opts.isTee && (h.par === 3 || h.ctp) && (sim.result === 'rest' || sim.result === 'holed')) {
+      const dist = sim.result === 'holed' ? 0 : Math.hypot(fin.x - h.pin.x, fin.y - h.pin.y);
+      if (sim.result === 'holed' || SURF[sim.endSurf]?.green) {
+        out.ctp = r1(dist);
+        if (!this.matchStats.closest || dist < this.matchStats.closest.yards) this.matchStats.closest = { pid, name: p.name, yards: r1(dist) };
+        const rec = records.tryClosest(h.theme, p.name, r1(dist));
+        if (rec) out.record = out.record || { kind: 'closest', ...rec };
+      }
+    }
+
+    if (mode === 'longest') {
+      b.done = true;
+      const yd = sim.result === 'rest' && !SURF[sim.endSurf]?.hazard ? Math.max(0, Math.round(h.tee.y - fin.y)) : 0;
+      b.result = yd; out.yards = yd; out.foul = yd === 0;
+    } else if (mode === 'ctp') {
+      b.done = true;
+      b.result = sim.result === 'holed' ? 0 : sim.result === 'rest' ? r1(Math.hypot(fin.x - h.pin.x, fin.y - h.pin.y)) : null;
+      out.dist = b.result;
+      if (sim.result === 'holed') this.matchStats.holeInOnes.push(p.name);
+    } else if (sim.result === 'holed') {
+      b.done = true; b.holedAt = t + Math.round(sim.duration * 1000 * BUSY_SCALE);
+      out.holed = true; out.label = scoreName(b.strokes, h.par);
+      if (b.strokes === 1) { this.matchStats.holeInOnes.push(p.name); records.holeInOne(h.theme, p.name); }
+      if (b.strokes <= h.par - 2) this.matchStats.eagles[pid] = (this.matchStats.eagles[pid] || 0) + 1;
+      if (mode === 'battle') {
+        const firstDone = this.playersList().filter((q) => q.ball?.done && !q.ball.dnf).length === 1;
+        if (firstDone) {
+          const nd = Math.min(this.deadline, b.holedAt + 25_000);
+          if (nd < this.deadline) {
+            this.deadline = nd; this.clearTimers();
+            this.later(() => this.endHole(), this.deadline - now());
+            this.emit('hole:deadline', { deadline: this.deadline, by: p.name });
+          }
+        }
+      }
+    } else if (b.strokes >= this.cap(h)) {
+      b.done = true; b.dnf = true; out.dnf = true; out.label = 'Picked up';
+    }
+    out.done = b.done;
+    this.emit('shot', out);
+    this.broadcastState();
+    this.checkHoleDone();
+    return null;
+  }
+
+  mulligan(pid) {
+    const p = this.players.get(pid);
+    if (!p || this.phase !== 'playing' || p.powerup !== 'mulligan' || !p.prev || p.ball.done) return 'No mulligan available.';
+    if (now() < p.ball.busyUntil) return 'Wait for the ball to stop.';
+    Object.assign(p.ball, { x: p.prev.x, y: p.prev.y, strokes: p.prev.strokes, lie: p.prev.lie });
+    p.prev = null; p.powerup = null;
+    this.emit('mulligan', { pid, pos: { x: p.ball.x, y: p.ball.y }, strokes: p.ball.strokes });
+    this.sysChat(`🔁 ${p.name} used a Mulligan!`);
+    this.broadcastState();
+    return null;
+  }
+
+  checkHoleDone() {
+    if (this.phase !== 'playing') return;
+    const active = this.playersList().filter((p) => p.connected);
+    if (!active.length) return; // everyone dropped: wait for reconnects (hole deadline still applies)
+    if (active.some((p) => !p.ball?.done)) return;
+    const busy = Math.max(0, ...this.playersList().map((p) => (p.ball?.busyUntil || 0) - now()));
+    if (this._endPending) return;
+    this._endPending = true;
+    this.later(() => { this._endPending = false; this.endHole(); }, busy + (FAST ? 50 : 1400));
+  }
+
+  endHole() {
+    if (this.phase !== 'playing') return;
+    this._endPending = false;
+    this.clearTimers();
+    const h = this.hole, i = this.holeIdx, mode = this.settings.mode;
+    const ps = this.playersList();
+    const double = mode === 'battle' && i === this.holes.length - 1;
+    const results = [];
+    if (mode === 'classic' || mode === 'mini') {
+      for (const p of ps) {
+        const b = p.ball;
+        if (!b.done) { b.dnf = true; b.strokes = this.cap(h); }
+        p.scores[i] = b.strokes; p.total += b.strokes;
+        p.holeData[i] = { strokes: b.strokes, dnf: b.dnf, label: b.dnf ? 'Picked up' : scoreName(b.strokes, h.par) };
+        results.push({ pid: p.id, strokes: b.strokes, dnf: b.dnf, label: p.holeData[i].label });
+      }
+    } else if (mode === 'battle') {
+      const fin = ps.filter((p) => p.ball.done && !p.ball.dnf).sort((a, b) => a.ball.holedAt - b.ball.holedAt || a.ball.strokes - b.ball.strokes);
+      for (const p of ps) {
+        const rank = fin.indexOf(p);
+        let pts = rank >= 0 ? BATTLE_POINTS[rank] || 1 : 0;
+        if (rank >= 0 && p.ball.strokes === 1) pts += 5;
+        if (rank >= 0 && p.ball.strokes < h.par) pts += 2;
+        pts *= double ? 2 : 1;
+        p.points += pts; p.total += p.ball.done && !p.ball.dnf ? p.ball.strokes : this.cap(h);
+        p.scores[i] = rank >= 0 ? p.ball.strokes : null;
+        p.holeData[i] = { strokes: p.ball.strokes, rank: rank >= 0 ? rank + 1 : null, pts, dnf: rank < 0 };
+        results.push({ pid: p.id, strokes: p.ball.strokes, rank: rank >= 0 ? rank + 1 : null, pts, dnf: rank < 0, label: rank >= 0 ? scoreName(p.ball.strokes, h.par) : 'DNF' });
+      }
+    } else if (mode === 'ctp') {
+      const valid = ps.filter((p) => p.ball.done && p.ball.result !== null && p.ball.result !== undefined).sort((a, b) => a.ball.result - b.ball.result);
+      for (const p of ps) {
+        const rank = valid.indexOf(p);
+        let pts = rank >= 0 ? BATTLE_POINTS[rank] || 1 : 0;
+        if (rank >= 0 && p.ball.result === 0) pts += 10;
+        p.points += pts;
+        const d = rank >= 0 ? p.ball.result : null;
+        p.scores[i] = d; p.total += d ?? 100;
+        if (d !== null && (p.best === 0 || d < p.best)) p.best = d;
+        p.holeData[i] = { dist: d, rank: rank >= 0 ? rank + 1 : null, pts };
+        results.push({ pid: p.id, dist: d, rank: rank >= 0 ? rank + 1 : null, pts, label: d === null ? 'No score' : d === 0 ? 'ACE!' : `${d} yd` });
+      }
+    } else if (mode === 'longest') {
+      const sorted = [...ps].sort((a, b) => (b.ball.result || 0) - (a.ball.result || 0));
+      for (const p of ps) {
+        const yd = p.ball.result || 0;
+        p.scores[i] = yd; p.total += yd; if (yd > p.best) p.best = yd;
+        const rank = sorted.indexOf(p) + 1;
+        p.holeData[i] = { yards: yd, rank };
+        results.push({ pid: p.id, yards: yd, rank, label: yd ? `${yd} yd` : 'Foul!' });
+      }
+    }
+    this.phase = 'holeEnd';
+    const last = i >= this.holes.length - 1;
+    this.emit('hole:end', { holeIdx: i, results, standings: this.standings(), next: now() + HOLE_END_MS, last, double });
+    this.broadcastState();
+    this.later(() => this.nextHole(), HOLE_END_MS);
+  }
+
+  standings() {
+    const mode = this.settings.mode;
+    const ps = this.playersList();
+    const parSoFar = (p) => p.scores.reduce((a, s, i) => a + (s !== undefined ? this.holes[i]?.par || 0 : 0), 0);
+    let sorted;
+    if (mode === 'classic' || mode === 'mini') sorted = [...ps].sort((a, b) => a.total - b.total);
+    else if (mode === 'battle') sorted = [...ps].sort((a, b) => b.points - a.points || a.total - b.total);
+    else if (mode === 'ctp') sorted = [...ps].sort((a, b) => b.points - a.points || a.total - b.total);
+    else sorted = [...ps].sort((a, b) => b.best - a.best || b.total - a.total);
+    let lastKey = null, lastRank = 0;
+    return sorted.map((p, k) => {
+      const key = mode === 'classic' || mode === 'mini' ? p.total : mode === 'longest' ? p.best : p.points;
+      const rank = key === lastKey ? lastRank : k + 1;
+      lastKey = key; lastRank = rank;
+      return { pid: p.id, name: p.name, rank, total: p.total, toPar: p.total - parSoFar(p), points: p.points, best: p.best };
+    });
+  }
+
+  finishGame() {
+    this.clearTimers();
+    this.phase = 'finished';
+    const st = this.standings();
+    const ms = this.matchStats;
+    const awards = [];
+    const nameOf = (id) => this.players.get(id)?.name || '?';
+    if (st.length && st.filter((s) => s.rank === 1).length === 1) awards.unshift({ icon: '👑', title: 'Champion', text: st[0].name });
+    if (ms.longestDrive) awards.push({ icon: '💥', title: 'Big Hitter', text: `${ms.longestDrive.name} — ${ms.longestDrive.yards} yd drive` });
+    if (ms.closest) awards.push({ icon: '🎯', title: 'Dart Thrower', text: `${ms.closest.name} — ${ms.closest.yards < 1 ? 'in the cup' : `${Math.round(ms.closest.yards * 3)} ft from the pin`}` });
+    for (const n of new Set(ms.holeInOnes)) awards.push({ icon: '🏆', title: 'Hole in One Club', text: n });
+    const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1])[0];
+    const sp = top(ms.splashes); if (sp) awards.push({ icon: '🐟', title: 'Fish Whisperer', text: `${nameOf(sp[0])} — ${sp[1]} splash${sp[1] > 1 ? 'es' : ''}` });
+    const tr = top(ms.trees); if (tr) awards.push({ icon: '🌳', title: 'Lumberjack', text: `${nameOf(tr[0])} — hit ${tr[1]} tree${tr[1] > 1 ? 's' : ''}` });
+    const eg = top(ms.eagles); if (eg) awards.push({ icon: '🦅', title: 'Eagle Eye', text: `${nameOf(eg[0])} — ${eg[1]} eagle${eg[1] > 1 ? 's' : ''} or better` });
+    const result = {
+      at: now(), settings: this.settings, standings: st, awards,
+      players: this.playersList().map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, scores: p.scores, holeData: p.holeData, total: p.total, points: p.points, best: p.best })),
+      pars: this.holes.map((h) => h.par),
+    };
+    this.history.unshift({ at: result.at, settings: this.settings, winner: st[0]?.name, standings: st });
+    this.history = this.history.slice(0, 10);
+    records.matchPlayed();
+    this.emit('game:end', result);
+    const winners = st.filter((s) => s.rank === 1).map((s) => s.name);
+    this.sysChat(winners.length > 1 ? `🤝 Tie between ${winners.join(' & ')}! GG everyone.` : `🏆 ${st[0]?.name || 'Someone'} wins! GG everyone.`);
+    this.broadcastState();
+  }
+
+  // ---------- social ----------
+  chatMsg(pid, text) {
+    const p = this.players.get(pid);
+    if (!p) return;
+    const t = now();
+    p.chatTimes = p.chatTimes.filter((x) => t - x < 5000);
+    if (p.chatTimes.length >= 5) return 'Slow down! 🐢';
+    const txt = clean(text, 140);
+    if (!txt) return;
+    p.chatTimes.push(t);
+    const msg = { id: crypto.randomUUID(), pid, name: p.name, color: p.avatar.color, text: txt, t };
+    this.chat.push(msg); if (this.chat.length > 40) this.chat.shift();
+    this.emit('chat', msg);
+  }
+  emote(pid, emoji) {
+    const p = this.players.get(pid);
+    if (!p || !EMOTES.includes(emoji)) return;
+    const t = now();
+    if (p.lastEmote && t - p.lastEmote < 600) return;
+    p.lastEmote = t;
+    this.emit('emote', { pid, emoji });
+  }
+}
+
+export class RoomManager {
+  constructor(io) {
+    this.io = io;
+    this.rooms = new Map();
+    setInterval(() => this.sweep(), 60_000).unref();
+  }
+  newCode() {
+    for (let i = 0; i < 1000; i++) {
+      let c = '';
+      for (let k = 0; k < 5; k++) c += CODE_CHARS[crypto.randomInt(CODE_CHARS.length)];
+      if (!this.rooms.has(c)) return c;
+    }
+    throw new Error('no codes');
+  }
+  create() {
+    if (this.rooms.size >= 2000) return null;
+    const code = this.newCode();
+    const room = new Room(code, this.io, () => {});
+    this.rooms.set(code, room);
+    return room;
+  }
+  get(code) { return this.rooms.get(String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '')); }
+  sweep() {
+    const t = now();
+    for (const [code, r] of this.rooms) {
+      const anyone = r.connectedPlayers().length > 0;
+      if (anyone) { r.lastActive = t; continue; }
+      if (t - r.lastActive > 20 * 60_000) { r.destroy(); this.rooms.delete(code); }
+    }
+  }
+}
+export { EMOTES, COLORS, POWERUPS };

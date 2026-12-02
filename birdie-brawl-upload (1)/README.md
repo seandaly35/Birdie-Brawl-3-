@@ -1,0 +1,73 @@
+# ⛳ Birdie Brawl
+
+Real-time multiplayer golf for you and your friends. Create a private room, drop the link in your group chat, and everyone plays together from their own phone or computer. No app, no account.
+
+## What's in the box
+
+- **Real multiplayer.** A Node.js + Socket.IO server owns every room. Ball physics and scorekeeping run on the server, so nobody can cheat, and every device sees the same shot.
+- **Rooms:** 5-letter codes and invite links (`/r/CODE`), 1–8 players, no sign-up. You can join late in a match. The host role passes to someone else if the host leaves.
+- **Reconnects:** if you refresh, lose signal or switch apps, you go right back into your spot. A player who drops out never holds up the hole.
+- **5 modes:** Classic stroke play (3/6/9/18 holes), Battle (a race to hole out with comeback power-ups and double points on the last hole), Closest to the Pin, Longest Drive, and Mini Golf.
+- **6 courses:**
+  - Tropical Paradise: ocean, beaches, lagoons, palms, a golf cart
+  - Desert Dunes: island fairways, cacti, rocks, fast greens, tumbleweeds
+  - Mountain Peaks: elevated tees, ravines, heavy slopes, strong wind
+  - City Rooftops: carry the gaps between roofs, with AC units, pools, drones and robots
+  - Fantasy Isles: floating islands, bridges, jump and boost pads, portals, windmills, UFOs, ice greens
+  - Mini Mayhem: windmills, ramps over moats, tunnels, bumpers, sliders
+- **Golf:** par 3/4/5 holes, 6 clubs, wind, sand, rough, water, out of bounds, sloped greens, and moving obstacles. Each shot gets a feedback message.
+- **Social:** room chat, quick trash-talk lines, emotes that float over your ball, and a live leaderboard. You can watch friends aim and fly their shots in real time. There are hole-in-one fireworks, a podium with confetti, end-of-match awards, course records and your match history.
+
+## Run it locally
+
+```bash
+npm install
+npm start            # → http://localhost:3000
+npm test             # plays full matches in every mode with real network clients
+```
+
+To test with a phone on the same Wi-Fi, open `http://<your-computer-ip>:3000`.
+
+## Get it live (about 5 minutes, free)
+
+The game needs a server that keeps WebSocket connections open. **Vercel's serverless functions can't do that**, so use Render, Railway or Fly.io. All three host the whole app (game and server) from this one folder.
+
+### Option A — Render (easiest)
+1. Make a free GitHub account if you don't have one. Create a new repository and upload this folder (on github.com: **Add file → Upload files**, then drag in everything except `node_modules`).
+2. Go to **render.com**, sign in with GitHub, and click **New → Blueprint**. Pick your repo. Render reads `render.yaml` and sets everything up.
+3. After about 2 minutes you get a URL like `https://birdie-brawl.onrender.com`. That's your game link. 🎉
+
+On Render's free plan the app sleeps after 15 minutes with nobody on it. The first visit after that takes about 30–60 seconds to wake it up. The $7/month plan stays awake.
+
+### Option B — Railway
+**railway.app → New Project → Deploy from GitHub repo.** No settings are needed. Then open **Settings → Networking → Generate Domain**.
+
+### Option C — Fly.io
+```bash
+fly launch --copy-config   # uses the included fly.toml + Dockerfile
+fly deploy
+```
+
+### Environment variables (all optional)
+| Variable | Purpose |
+|---|---|
+| `PORT` | Set automatically by the host |
+| `PUBLIC_URL` | Your public URL, used for group-chat link previews (detected automatically otherwise) |
+| `DATA_DIR` | Where course records are saved (default `./data`) |
+| `CORS_ORIGIN` | Only needed if you serve the front-end from a different domain |
+
+No database is needed. Rooms live in server memory, which is fine for groups of friends. Records go in a small JSON file. On free hosts with temporary disks, records reset when you redeploy.
+
+## How to play
+Press anywhere on the course, **drag back like a slingshot**, and **release**. The dotted arc shows where the ball will land, with wind included. The ★ marks the club recommended for your distance. Everyone plays the hole at the same time, and the next hole starts once everyone has holed out.
+
+## Project layout
+```
+server/index.js    HTTP + Socket.IO server, invite routes, API
+server/game.js     Rooms, modes, scoring, reconnects, power-ups (authoritative)
+server/records.js  Course records
+shared/physics.js  Ball physics — run by the server, used by the client for previews
+shared/courses.js  The 6 courses (generated from fixed seeds, so they're the same every time)
+public/            The game client (Canvas renderer, UI, touch controls, sound)
+test/              Automated multiplayer tests + bots
+```

@@ -1,0 +1,2 @@
+{ "name": "Birdie Brawl", "short_name": "Birdie Brawl", "start_url": "/", "display": "standalone", "orientation": "any", "background_color": "#0b1a2e", "theme_color": "#0b1a2e",
+  "icons": [{ "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }, { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }] }
