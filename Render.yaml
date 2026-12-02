@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: birdie-brawl
+    runtime: node
+    plan: free
+    buildCommand: cd "birdie-brawl-upload (1)" && npm ci --omit=dev
+    startCommand: cd "birdie-brawl-upload (1)" && node server/index.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 20
