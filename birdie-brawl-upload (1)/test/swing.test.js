@@ -42,8 +42,9 @@ await test('aiming is private: other players receive no direction, power, club o
   [a, b, c].forEach((s) => s.close());
 });
 
-const shoot = async (settings, swing, angle = -Math.PI / 2, club = 'driver') => {
+const shoot = async (settings, swing, angle = -Math.PI / 2, club = 'driver', wind = { x: 0, y: 0 }) => {
   const [a] = await room(1, settings);
+  await call(a, 'debug:wind', wind); // separate rooms roll their own wind — pin it so shots compare
   const h = lastHole(a).hole;
   a.got.length = 0;
   const r = await call(a, 'shot', { club, angle, power: Math.min(1, swing.pos), swing });
@@ -108,6 +109,94 @@ await test('bad meter values are rejected; shot results reach every player', asy
   const sh = b.got.find(([e]) => e === 'shot')?.[1];
   assert.ok(sh && sh.path.length > 10 && sh.meter, 'everyone gets the same finished flight after the shot');
   [a, b].forEach((s) => s.close());
+});
+
+await test('DIRECTION meter: center keeps the line, LEFT/RIGHT bend it a little, FAR a lot; reported back', async () => {
+  const S = { mode: 'longest', course: 'tropical', holes: 3 };
+  const sw = (aimDir) => ({ pos: 0.8, target: 0.8, dir: 1, aimDir });
+  const R = { c: await shoot(S, sw(0)), c2: await shoot(S, sw(-0.15)), sr: await shoot(S, sw(0.4)), fl: await shoot(S, sw(-1)), fr: await shoot(S, sw(0.95)), junk: await shoot(S, sw('abc')) };
+  console.log('   ' + Object.entries(R).map(([k, v]) => `${k}: ${v.sh.meter.dir} side ${Math.round(v.dx)}`).join(' | '));
+  assert.equal(R.c.sh.meter.dir, 'center'); assert.equal(R.sr.sh.meter.dir, 'slight-right'); assert.equal(R.fl.sh.meter.dir, 'far-left');
+  assert.ok(Math.abs(R.c.dx - R.c2.dx) < 0.5, 'anywhere in the centre zone = your exact line');
+  assert.ok(R.sr.dx > R.c.dx + 1 && R.sr.dx < R.c.dx + 15, 'slightly right = a small push right');
+  assert.ok(R.fl.dx < R.c.dx - 25 && R.fr.dx > R.c.dx + 20, 'far left / far right = a big miss that way');
+  assert.equal(R.junk.sh.meter.dir, 'center', 'junk values are treated as centre, not crashes');
+});
+
+await test('WIND physically pushes the ball in flight, scaled by strength (light → extreme)', async () => {
+  const S = { mode: 'longest', course: 'desert', holes: 3 };
+  const sw = { pos: 0.8, target: 0.8, dir: 1, aimDir: 0 };
+  const res = {};
+  for (const mph of [0, 5, 12, 20, 28]) res[mph] = await shoot(S, sw, -Math.PI / 2, 'driver', { x: mph, y: 0 });
+  const head = await shoot(S, sw, -Math.PI / 2, 'driver', { x: 0, y: 20 });
+  const tail = await shoot(S, sw, -Math.PI / 2, 'driver', { x: 0, y: -20 });
+  console.log('   crosswind drift: ' + Object.entries(res).map(([k, v]) => `${k}mph → ${Math.round(v.dx)}yd`).join(', ') + ` | 20mph head ${Math.round(head.carry)} / calm ${Math.round(res[0].carry)} / tail ${Math.round(tail.carry)} yd`);
+  assert.ok(res[5].dx > res[0].dx + 4 && res[5].dx < 20, 'light: a nudge');
+  assert.ok(res[12].dx > 10, 'moderate: noticeable');
+  assert.ok(res[20].dx > 18, 'strong: big push');
+  assert.ok(res[28].dx > 26, 'extreme: dramatic');
+  assert.ok(head.carry < res[0].carry - 15 && tail.carry > res[0].carry + 15, 'into the wind = shorter, downwind = longer');
+  // the drift builds up during flight (a curve, not a sideways jump at the end)
+  const p = res[20].sh.path, x0 = p[0][0], q = (f) => p[Math.floor((p.length - 1) * f)][0] - x0;
+  assert.ok(q(0.25) > 0 && q(0.5) > q(0.25) && q(0.75) > q(0.5), 'drift grows through the flight');
+});
+
+await test('WIND is identical for every player: same hole wind + gusts, and the HUD formula matches the server physics', async () => {
+  const { windAt } = await import('../shared/physics.js');
+  const [a, b, c] = await room(3, { mode: 'classic', course: 'mountain', holes: 3 });
+  const hs = [a, b, c].map((s) => lastHole(s));
+  assert.ok(hs[0].hole.gust && Math.hypot(hs[0].hole.wind.x, hs[0].hole.wind.y) > 0, 'mountain holes have wind with gusts');
+  assert.deepEqual(hs[1].hole.wind, hs[0].hole.wind); assert.deepEqual(hs[2].hole.gust, hs[0].hole.gust);
+  b.got.length = 0; c.got.length = 0;
+  for (let i = 0; i < 2; i++) { assert.ok((await call(a, 'shot', { club: 'driver', angle: -1.5, power: 0.8, swing: { pos: 0.8, target: 0.8, dir: 1, aimDir: 0 } })).ok); await sleep(260); }
+  await sleep(150);
+  const sb = b.got.filter(([e]) => e === 'shot').map(([, d]) => d), sc = c.got.filter(([e]) => e === 'shot').map(([, d]) => d);
+  assert.equal(sb.length, 2); assert.deepEqual(sb, sc, 'both watchers get the exact same flights');
+  for (const sh of sb) {
+    const w = windAt(hs[1].hole, (sh.at - hs[1].holeStart) / 1000);
+    assert.ok(Math.abs(w.x - sh.wind.x) < 0.02 && Math.abs(w.y - sh.wind.y) < 0.02, 'wind the HUD shows at that moment = wind the server used');
+  }
+  [a, b, c].forEach((s) => s.close());
+});
+
+await test('WIND changes through a round (each hole different) and calm on mini golf', async () => {
+  const [a] = await room(1, { mode: 'classic', course: 'city', holes: 3 });
+  const seen = [lastHole(a).hole.wind];
+  for (let i = 0; i < 2; i++) {
+    const h = lastHole(a);
+    for (let k = 0; k < 14 && !a.got.some(([e, d]) => e === 'hole:start' && d.holeIdx === h.holeIdx + 1); k++) {
+      const b = [...a.got].reverse().find(([e]) => e === 'state')?.[1]?.players?.[0]?.ball;
+      const pos = b || h.hole.tee, ang = Math.atan2(h.hole.pin.y - pos.y, h.hole.pin.x - pos.x);
+      await call(a, 'shot', { club: 'putter', angle: ang, power: 1 }); await sleep(250);
+    }
+    const nh = lastHole(a); if (nh.holeIdx === h.holeIdx) break; seen.push(nh.hole.wind);
+  }
+  a.close();
+  assert.ok(seen.length >= 2, 'reached another hole');
+  assert.ok(seen.some((w, i) => i && (w.x !== seen[0].x || w.y !== seen[0].y)), 'wind changes between holes');
+  const [m] = await room(1, { mode: 'mini', course: 'mini', holes: 3 });
+  const mh = lastHole(m).hole; assert.deepEqual([mh.wind.x, mh.wind.y], [0, 0]); m.close();
+});
+
+await test('GREEN physics: natural variation but physically sensible (firm > soft, downhill > uphill, hard > soft landing)', async () => {
+  const { simulateShot, mulberry32 } = await import('../shared/physics.js');
+  const flat = (theme, sl = 0) => ({ theme, w: 2000, h: 2000, base: 'green', shapes: [], slopes: sl ? [{ g: 'rect', x: 0, y: 0, w: 2000, h: 2000, sx: 0, sy: -sl }] : [], trees: [], walls: [], boxes: [], bumpers: [], movers: [], pads: [], portals: [], pin: { x: -99, y: -99 }, wind: { x: 0, y: 0 } });
+  const roll = (h, club, power, n = 30, seed = 5) => { const rng = mulberry32(seed); const out = []; for (let i = 0; i < n; i++) { const r = simulateShot(h, { x: 1000, y: 1900 }, { club, angle: -Math.PI / 2, power }, { noError: true, rng }); out.push({ roll: r.landing.y - r.end.y, x: r.end.x, kind: r.events.find((e) => e.green)?.green }); } return out; };
+  const avg = (a) => a.reduce((s, v) => s + v.roll, 0) / a.length;
+  const soft = roll(flat('tropical'), 'iron', 0.8), firm = roll(flat('desert'), 'iron', 0.8);
+  const down = roll(flat('mountain', 3), 'iron', 0.8), up = roll(flat('mountain', -3), 'iron', 0.8);
+  const hard = roll(flat('mountain'), 'iron', 1), easy = roll(flat('mountain'), 'iron', 0.45);
+  const wedge = roll(flat('mountain'), 'wedge', 0.9), driver = roll(flat('mountain'), 'wood', 0.8);
+  console.log(`   avg rollout yd — soft ${avg(soft).toFixed(1)} / firm ${avg(firm).toFixed(1)} · uphill ${avg(up).toFixed(1)} / downhill ${avg(down).toFixed(1)} · soft-hit ${avg(easy).toFixed(1)} / hard-hit ${avg(hard).toFixed(1)} · wedge ${avg(wedge).toFixed(1)} / 3-wood ${avg(driver).toFixed(1)}`);
+  assert.ok(avg(firm) > avg(soft) * 1.3, 'firm greens release more');
+  assert.ok(avg(down) > avg(up), 'downhill landings run further than uphill');
+  assert.ok(avg(hard) > avg(easy), 'hard landings run further than soft ones');
+  assert.ok(avg(wedge) < avg(driver), 'wedges check up more than woods');
+  const rs = firm.map((o) => o.roll), xs = firm.map((o) => o.x);
+  assert.ok(new Set(rs.map((v) => v.toFixed(1))).size > 10, 'identical shots do not all finish in the same place');
+  assert.ok(Math.max(...rs) - Math.min(...rs) < avg(firm) * 1.6 + 3, 'variation is subtle, not random chaos');
+  assert.ok(Math.max(...xs) - Math.min(...xs) > 0.2, 'occasional small kicks left/right');
+  const kinds = new Set([...firm, ...soft, ...wedge].map((o) => o.kind)); assert.ok(kinds.has('check') && kinds.has('release'), 'balls sometimes check up, sometimes release');
 });
 
 srv.kill();

@@ -5,7 +5,7 @@
 
 export const BALL_R = 0.45;
 export const GRAVITY = 32;
-export const WIND_K = 0.32;           // wind mph → yd/s² on a ball in the air
+export const WIND_K = 0.75;           // wind mph → yd/s² on a ball in the air (scaled per club below)
 export const SIM_DT = 1 / 240;
 export const SAMPLE_EVERY = 8;        // 30 samples per second in the path
 export const MAX_SIM_T = 28;
@@ -56,6 +56,49 @@ export function gauss(rng) {
   while (v === 0) v = rng();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
+
+// ---------- dynamic wind ----------
+// Every hole gets a base wind (speed + direction, set by the server when the hole starts) plus a
+// deterministic gust pattern. windAt(hole, t) is a pure function of the hole clock, so the server
+// simulation and every player's screen agree on the wind at any instant.
+export const WIND = {
+  // how much the air pushes each club's ball flight (high, soft wedges hang but carry less speed)
+  CLUB: { driver: 1, wood: 0.95, iron: 0.72, wedge: 0.4, chip: 0.32, putter: 0 },
+  ROLL_K: 0.05,                       // a little push on a rolling ball (tailwind = more release)
+  LEVELS: [[0, 'calm', 'Calm'], [3, 'light', 'Light'], [9, 'moderate', 'Moderate'], [16, 'strong', 'Strong'], [24, 'extreme', 'Extreme']],
+};
+export function windLevel(mph) {
+  let L = WIND.LEVELS[0];
+  for (const l of WIND.LEVELS) if (mph >= l[0]) L = l;
+  return { key: L[1], label: L[2] };
+}
+export function windAt(hole, t = 0) {
+  const w = hole?.wind || { x: 0, y: 0 };
+  const g = hole?.gust;
+  if (!g) return { x: w.x, y: w.y, mph: Math.hypot(w.x, w.y) };
+  const base = Math.hypot(w.x, w.y);
+  if (base < 0.01) return { x: 0, y: 0, mph: 0 };
+  const TAU = Math.PI * 2;
+  // slow swell + sharper gust bursts, and the direction veers a little
+  const swell = Math.sin(TAU * t / g.p1 + g.a);
+  const burst = Math.max(0, Math.sin(TAU * t / g.p2 + g.b)) ** 3;
+  const f = Math.max(0.35, 1 + g.amp * (0.45 * swell + 1.1 * burst - 0.25));
+  const ang = Math.atan2(w.y, w.x) + g.veer * Math.sin(TAU * t / g.p3 + g.c);
+  const mph = base * f;
+  return { x: Math.cos(ang) * mph, y: Math.sin(ang) * mph, mph };
+}
+// strongest the gusts get on this hole (for the HUD "gusting to …")
+export function windPeak(hole) {
+  const w = hole?.wind; if (!w) return 0;
+  const base = Math.hypot(w.x, w.y);
+  return hole.gust ? base * (1 + hole.gust.amp * 1.3) : base;
+}
+
+// ---------- green landings ----------
+// How firm each course's greens play (firm = more bounce & release, soft = checks up)
+export const GREEN_FIRM = { tropical: 0.85, desert: 1.25, mountain: 1.0, city: 1.15, fantasy: 1.1, mini: 1 };
+// backspin each club puts on the ball (wedges grab, drivers release)
+export const SPIN = { driver: 0.15, wood: 0.25, iron: 0.5, wedge: 0.9, chip: 0.6, putter: 0 };
 
 // ---------- geometry ----------
 function distToSeg(px, py, x1, y1, x2, y2) {
@@ -261,7 +304,8 @@ export function predictLanding(hole, start, clubId, angle, power, opts = {}) {
   // time to fall from z0 back to 0
   const vz = L.vz, z0 = L.z0;
   const T = (vz + Math.sqrt(vz * vz + 2 * GRAVITY * z0)) / GRAVITY;
-  const ax = (hole.wind?.x || 0) * WIND_K, ay = (hole.wind?.y || 0) * WIND_K;
+  const w = windAt(hole, opts.t0 || 0), wk = WIND_K * (WIND.CLUB[club.id] ?? 1);
+  const ax = w.x * wk, ay = w.y * wk;
   return { x: start.x + L.vx * T + 0.5 * ax * T * T, y: start.y + L.vy * T + 0.5 * ay * T * T, t: T, vz, z0, vx: L.vx, vy: L.vy, ax, ay };
 }
 
@@ -308,6 +352,27 @@ export function swingEffect(clubId, pos, target, dir = 1, lie = 'fairway', opts 
   return { power: Math.max(0.02, power), angleDeg, curve, rollMult, grade };
 }
 
+// ---------- directional meter (before the power meter) ----------
+// The needle swings left ↔ right across -1 … +1; the middle is the line you aimed. Tapping in the
+// wide CENTER zone keeps your line exactly; further out pushes the ball that way, gently at first.
+export const AIMDIR = {
+  CENTER: 0.18, SLIGHT: 0.5,
+  MAX: { driver: 8, wood: 7, iron: 6, wedge: 5, chip: 4, putter: 2.5 }, // degrees at the far edge
+};
+export function aimDirGrade(d) {
+  const a = Math.abs(d);
+  if (a <= AIMDIR.CENTER) return 'center';
+  if (a <= AIMDIR.SLIGHT) return d < 0 ? 'slight-left' : 'slight-right';
+  return d < 0 ? 'far-left' : 'far-right';
+}
+export function aimDirEffect(clubId, d, opts = {}) {
+  d = Math.max(-1, Math.min(1, Number(d) || 0));
+  const a = Math.abs(d);
+  if (a <= AIMDIR.CENTER || opts.laser) return { angleDeg: 0, grade: opts.laser ? 'center' : aimDirGrade(d), d };
+  const k = Math.pow((a - AIMDIR.CENTER) / (1 - AIMDIR.CENTER), 1.35);
+  return { angleDeg: Math.sign(d) * k * (AIMDIR.MAX[clubId] ?? 6), grade: aimDirGrade(d), d };
+}
+
 // ---------- the simulation ----------
 /**
  * Simulate a shot to rest.
@@ -334,7 +399,13 @@ export function simulateShot(hole, start, shot, opts = {}) {
   const t0 = opts.t0 || 0;
   const cupR = (hole.cupR || 0.55) * (opts.cupMult || 1);
   const capture = hole.mini ? 13 : 17;
-  const wx = (hole.wind?.x || 0) * WIND_K, wy = (hole.wind?.y || 0) * WIND_K;
+  const windK = WIND_K * (WIND.CLUB[club.id] ?? 1);
+  const isPutt = club.id === 'putter';
+  // green-landing inputs: backspin (club × strike × lie) and how firm this course's greens are
+  const lieSpin = { rough: 0.5, sand: 0.75, waste: 0.6, beach: 0.6 }[startSurf] ?? 1;
+  const spin = (SPIN[club.id] ?? 0.4) * lieSpin * (opts.spinMult || 1);
+  const firm = (hole.greenFirm ?? GREEN_FIRM[hole.theme] ?? 1);
+  const clampG = (v) => Math.max(-2.2, Math.min(2.2, v));
 
   const path = [[r2(b.x), r2(b.y), r2(b.z)]];
   const events = [];
@@ -394,7 +465,8 @@ export function simulateShot(hole, start, shot, opts = {}) {
         const hv = Math.hypot(b.vx, b.vy) || 1;
         b.vx += (-b.vy / hv) * curveA * SIM_DT; b.vy += (b.vx / hv) * curveA * SIM_DT;
       }
-      b.vx += wx * SIM_DT; b.vy += wy * SIM_DT; b.vz -= GRAVITY * SIM_DT;
+      const w = windAt(hole, t0 + t); // gusts keep changing while the ball is in the air
+      b.vx += w.x * windK * SIM_DT; b.vy += w.y * windK * SIM_DT; b.vz -= GRAVITY * SIM_DT;
       b.x += b.vx * SIM_DT; b.y += b.vy * SIM_DT; b.z += b.vz * SIM_DT;
       obstacles();
       if (b.z <= 0) {
@@ -406,12 +478,35 @@ export function simulateShot(hole, start, shot, opts = {}) {
         const hs = Math.hypot(b.vx, b.vy);
         const dc = Math.hypot(b.x - hole.pin.x, b.y - hole.pin.y);
         if (dc < cupR * 1.25 && hs < 40) { result = 'holed'; b.x = hole.pin.x; b.y = hole.pin.y; ev('dunk'); break; }
-        ev('land', { surf: sId, v: r2(-b.vz) });
         // steeper landings check up more (wedges stop, drivers release)
         const sinA = -b.vz / Math.hypot(hs, b.vz);
-        const keep = Math.min(0.95, s.keep * (1 - 0.7 * sinA) * (opts.rollMult || 1));
-        b.vz = -b.vz * s.bounce;
-        b.vx *= keep; b.vy *= keep;
+        if (s.green && !isPutt && hs > 0.5) {
+          // ---- dynamic green landing: speed, angle, spin, firmness, slope + a touch of nature ----
+          const ux = b.vx / hs, uy = b.vy / hs;
+          const sl = slopeAt(hole, b.x, b.y);
+          const along = sl.sx * ux + sl.sy * uy;      // + = landing on a downslope (runs away)
+          const cross = -sl.sx * uy + sl.sy * ux;     // + = slope falls to the right
+          const n1 = clampG(gauss(rng)), n2 = clampG(gauss(rng)), n3 = clampG(gauss(rng));
+          const grab = Math.min(1.2, (spin * (0.55 + 0.8 * sinA)) / firm);   // how hard the spin bites
+          let keep = s.keep * (1 - 0.55 * sinA) * Math.pow(firm, 0.7) * (1 - 0.45 * grab) * (1 + 0.07 * along) * (1 + 0.12 * n1) * (opts.rollMult || 1);
+          let kind = 'land';
+          if (n2 > 1.25) { keep *= 1.3; kind = 'release'; }            // hot spot: skips forward
+          else if (n2 < -1.25 && grab > 0.25) { keep *= 0.55; kind = 'check'; } // bites and checks up
+          keep = Math.max(0.04, Math.min(0.92, keep));
+          const kick = (0.03 * cross + 0.035 * n3) * Math.min(1, hs / 25);   // little kick off the slope
+          if (Math.abs(kick) > 0.06 && kind === 'land') kind = 'kick';
+          const c = Math.cos(kick), sn = Math.sin(kick);
+          const vx = b.vx * c - b.vy * sn, vy = b.vx * sn + b.vy * c;
+          const bounce = Math.max(0.05, s.bounce * firm * (1 + 0.15 * n3) * (1 - 0.3 * Math.min(1, grab)) * (1 - 0.04 * along));
+          ev('land', { surf: sId, v: r2(-b.vz), green: kind, side: kick > 0 ? 1 : -1 });
+          b.vz = -b.vz * bounce;
+          b.vx = vx * keep; b.vy = vy * keep;
+        } else {
+          ev('land', { surf: sId, v: r2(-b.vz) });
+          const keep = Math.min(0.95, s.keep * (1 - 0.7 * sinA) * (opts.rollMult || 1));
+          b.vz = -b.vz * s.bounce;
+          b.vx *= keep; b.vy *= keep;
+        }
         if (b.vz < 2.5) { b.vz = 0; mode = 'roll'; }
       }
     } else {
@@ -451,6 +546,11 @@ export function simulateShot(hole, start, shot, opts = {}) {
       const sl = slopeAt(hole, b.x, b.y);
       b.vx += sl.sx * SIM_DT; b.vy += sl.sy * SIM_DT;
       let sp = Math.hypot(b.vx, b.vy);
+      if (!isPutt && sp > 0.5) { // wind nudges the rollout of full shots (never putts)
+        const w = windAt(hole, t0 + t);
+        b.vx += w.x * WIND.ROLL_K * SIM_DT; b.vy += w.y * WIND.ROLL_K * SIM_DT;
+        sp = Math.hypot(b.vx, b.vy);
+      }
       const ns = Math.max(0, sp - roll * SIM_DT);
       if (sp > 0) { b.vx *= ns / sp; b.vy *= ns / sp; }
       sp = ns;
@@ -487,6 +587,7 @@ export function simulateShot(hole, start, shot, opts = {}) {
     endSurf: result === 'rest' ? surfaceAt(hole, b.x, b.y) : result,
     errDeg: r2(errDeg + (opts.angleDeg || 0)),
     duration: r2(t),
+    wind: (() => { const w = windAt(hole, t0); return { x: r2(w.x), y: r2(w.y), mph: r2(w.mph) }; })(),
   };
 }
 

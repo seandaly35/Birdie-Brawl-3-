@@ -1,6 +1,6 @@
 // Birdie Brawl — authoritative room & match logic.
 import crypto from 'node:crypto';
-import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF, swingEffect } from '../shared/physics.js';
+import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF, swingEffect, aimDirEffect, windLevel } from '../shared/physics.js';
 import { getHole, getCTPHole, getDriveHole, COURSES, MODES, FULL_COURSES } from '../shared/courses.js';
 import { records } from './records.js';
 import { Cup } from './cup.js';
@@ -22,6 +22,9 @@ const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const now = () => Date.now();
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
 const r1 = (v) => Math.round(v * 10) / 10;
+const r2 = (v) => Math.round(v * 100) / 100;
+// wind speed range (mph) per course — light breezes up to extreme gales
+const WIND_RANGE = { tropical: [4, 18], desert: [0, 15], mountain: [8, 28], city: [5, 22], fantasy: [0, 30] };
 
 function cleanAvatar(a) {
   a = a && typeof a === 'object' ? a : {};
@@ -236,7 +239,7 @@ export class Room {
       this.cup.start();
       return null;
     }
-    this.holes = [];
+    this.holes = []; this._wind = null;
     if (mode === 'ctp') for (let i = 0; i < holes; i++) this.holes.push(getCTPHole(course, i));
     else if (mode === 'longest') for (let i = 0; i < holes; i++) this.holes.push(getDriveHole(course, i));
     else if (mode === 'battle') {
@@ -289,9 +292,29 @@ export class Room {
   }
 
   // shared by every mode: start the clock on a hole and tell everyone
+  // Wind for the hole about to start: evolves through the round (direction drifts, strength
+  // builds or eases hole to hole) and carries a gust pattern. Everyone gets the same values.
+  rollWind(hole) {
+    if (hole.mini) return { wind: { x: 0, y: 0 }, gust: null };
+    const [lo, hi] = WIND_RANGE[hole.theme] || [3, 18];
+    const rnd = this.rng;
+    if (!this._wind) this._wind = { dir: rnd() * Math.PI * 2, spd: lo + (hi - lo) * rnd() };
+    const W = this._wind;
+    W.dir += (rnd() - 0.5) * 1.4;
+    W.spd = Math.max(lo, Math.min(hi, W.spd * 0.45 + (lo + (hi - lo) * rnd()) * 0.55 + (rnd() - 0.5) * 4));
+    const gusty = hole.theme === 'mountain' || hole.theme === 'fantasy' ? 1.3 : 1;
+    const gust = W.spd < 1 ? null : {
+      amp: r2((0.14 + 0.22 * rnd()) * gusty), veer: r2(0.07 + 0.14 * rnd()),
+      p1: r2(9 + 7 * rnd()), p2: r2(5 + 4 * rnd()), p3: r2(12 + 9 * rnd()),
+      a: r2(rnd() * 6.28), b: r2(rnd() * 6.28), c: r2(rnd() * 6.28),
+    };
+    return { wind: { x: r1(Math.cos(W.dir) * W.spd), y: r1(Math.sin(W.dir) * W.spd) }, gust };
+  }
+
   beginHole(hole, idx, count, limit, extra = {}) {
     this.clearTimers();
     this._endPending = false;
+    hole = { ...hole, ...this.rollWind(hole) }; // per-room copy: course holes are shared & cached
     this.hole = hole;
     this.holeIdx = idx;
     this.phase = 'playing';
@@ -367,9 +390,13 @@ export class Room {
       if (!Number.isFinite(pos) || !Number.isFinite(target)) return 'Bad swing.';
       const laser = opts.noError === true;
       const m = swingEffect(club, pos, target, dir, p.ball.lie || surfaceAt(h, p.ball.x, p.ball.y), { laser });
-      opts.noError = true; opts.angleDeg = m.angleDeg; opts.curve = m.curve; opts.rollMult = m.rollMult;
+      // directional meter (left ↔ right) — tapped before the power meter
+      const dRaw = Number(data.swing.aimDir);
+      const ad = aimDirEffect(club, Number.isFinite(dRaw) ? dRaw : 0, { laser });
+      opts.noError = true; opts.angleDeg = m.angleDeg + ad.angleDeg; opts.curve = m.curve; opts.rollMult = m.rollMult;
+      opts.spinMult = { perfect: 1.1, good: 1, controlled: 1.05, overswing: 0.75 }[m.grade] || 1;
       shotPower = Math.min(1, m.power); opts.distMult = m.power > 1 ? m.power : 1;
-      meter = { grade: m.grade, perfect: m.grade === 'perfect', power: Math.round(Math.min(1.15, Math.max(0, pos)) * 100), laser };
+      meter = { grade: m.grade, perfect: m.grade === 'perfect', power: Math.round(Math.min(1.15, Math.max(0, pos)) * 100), laser, dir: ad.grade, dirDeg: r1(ad.angleDeg) };
     }
     const start = { x: p.ball.x, y: p.ball.y };
     p.prev = { x: p.ball.x, y: p.ball.y, strokes: p.ball.strokes, lie: p.ball.lie };
@@ -385,7 +412,7 @@ export class Room {
     const out = {
       pid, club, power: r1(power * 100) / 100, angle, path: sim.path, events: sim.events, result: sim.result, penalty,
       strokes: b.strokes, pos: { x: b.x, y: b.y }, lie: b.lie, duration: sim.duration, at: t, used,
-      errDeg: sim.errDeg, landing: sim.landing, tee: opts.isTee, meter,
+      errDeg: sim.errDeg, landing: sim.landing, tee: opts.isTee, meter, wind: sim.wind,
     };
 
     const mode = this.settings.mode;

@@ -21,7 +21,8 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   next();
 });
-const staticOpts = { maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0 };
+// Always revalidate (ETag) so a new deploy shows up on the next page load — no stale game code.
+const staticOpts = { maxAge: 0, setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') };
 app.use('/shared', express.static(path.join(ROOT, 'shared'), staticOpts));
 app.use(express.static(path.join(ROOT, 'public'), { ...staticOpts, index: false }));
 
@@ -129,6 +130,11 @@ io.on('connection', (socket) => {
     const { room } = ctx();
     if (process.env.BB_FAST !== '1' || !room?.cup) return 'Not available';
     room.cup.forceTie = true;
+  }));
+  socket.on('debug:wind', wrap((w) => { // test-only hook (BB_FAST=1): pin the wind so shots can be compared
+    const { room } = ctx();
+    if (process.env.BB_FAST !== '1' || !room?.hole) return 'Not available';
+    room.hole.wind = { x: Number(w?.x) || 0, y: Number(w?.y) || 0 }; room.hole.gust = w?.gust || null;
   }));
   socket.on('emote', wrap((e) => { const { room, pid } = ctx(); if (room) room.emote(pid, e); }));
   // PRIVATE AIMING: aim direction, power, club and meters never leave the shooter's device.

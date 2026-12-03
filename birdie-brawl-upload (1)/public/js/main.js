@@ -3,7 +3,7 @@ import { Renderer, flightArc, hexA } from './render.js';
 import { drawAvatar, avatarCanvas, COLORS, HATS, FACES } from './avatar.js';
 import { sfx, unlockAudio, isMuted, setMuted } from './audio.js';
 import { SwingMeter } from './swing.js';
-import { CLUBS, CLUB_ORDER, surfaceAt, SURF, predictLanding, lieMultiplier, puttMax, puttPowerFor } from '/shared/physics.js';
+import { CLUBS, CLUB_ORDER, surfaceAt, SURF, predictLanding, lieMultiplier, puttMax, puttPowerFor, windAt, windLevel, windPeak } from '/shared/physics.js';
 import { COURSES, MODES, FULL_COURSES, getHole } from '/shared/courses.js';
 import { CUP_FORMATS, CUP_PRESETS, CUP_NAME, TEAMS, presetFormats } from '/shared/cup.js';
 
@@ -365,9 +365,9 @@ async function openModal(kind) {
   if (kind === 'howto') {
     body.innerHTML = `<h2>How to play ⛳</h2>
       <p><b>Aim:</b> tap or drag on the course to pick the exact spot you want the ball to land (or, with the putter, stop). The dotted arc shows the flight, wind included. Only you can see your aim.</p>
-      <p><b>Swing:</b> press <b>START SWING</b> and a needle sweeps along the power bar. <b>Tap once</b> to stop it. The green <b>PERFECT</b> zone sits exactly where you need to stop to reach the spot you aimed at: perfect flies straight to that spot. <b>GOOD</b> is close. <b>CONTROLLED</b> (stopping early) comes up short but stays straight. <b>OVERSWING</b> (stopping late) goes long with a hook or slice.</p>
+      <p><b>Swing (2 taps):</b> press <b>START SWING</b>. <b>① Direction:</b> a marker slides left ↔ right; tap when it's in the green <b>CENTER</b> to hit your line exactly. Tapping in LEFT/RIGHT bends the shot a little that way, FAR LEFT/RIGHT a lot. <b>② Power:</b> a needle then sweeps the power bar; tap in the green <b>PERFECT</b> zone to reach the spot you aimed at. <b>GOOD</b> is close, <b>CONTROLLED</b> (early) comes up short, <b>OVERSWING</b> (late) goes long with a hook or slice.</p>
       <p><b>Clubs:</b> the ★ club is recommended for your distance. Driver goes farthest; wedges stop fast; the putter rolls along the ground.</p>
-      <ul><li>🏖️ Bunkers & rough eat distance and accuracy</li><li>🌊 Water / out of bounds = +1 penalty, replay from your last spot</li><li>➰ Arrows on greens show the slope — the ball will break that way</li><li>🌬️ Wind pushes the ball while it's in the air</li><li>🌀 Pads, portals, windmills & drones keep moving — time your shot!</li></ul>
+      <ul><li>🏖️ Bunkers & rough eat distance and accuracy</li><li>🌊 Water / out of bounds = +1 penalty, replay from your last spot</li><li>➰ Arrows on greens show the slope — the ball will break that way</li><li>🌬️ Wind is a big deal: it pushes the ball the whole time it's in the air (and a little as it rolls). Check the wind box (speed, LIGHT → EXTREME, gusts) and aim upwind. Gusts come and go, the same for everyone.</li><li>⛳ Greens: firm greens bounce and release, soft greens grab. Wedges spin and check up, and slopes kick the ball. Every landing is a little different.</li><li>🌀 Pads, portals, windmills & drones keep moving — time your shot!</li></ul>
       <p><b>Everyone plays at the same time</b> — you'll see your friends' balls fly in real time. The hole ends when everyone's holed out.</p>
       <p><b>🏆 The Birdie Cup:</b> Red vs Blue teams are drawn at random. Each round uses a different format: Fourball (best ball), Foursomes (alternate shot with one shared ball), Scramble (pick the best shot), Singles, Closest to the Pin and Longest Drive. Win a match for 1 point, halve it for ½. A tie goes to a sudden-death playoff.</p>
       <p><b>Modes:</b> Classic (lowest strokes), Battle (race — finishing order scores points, trailing players get power-ups, last hole is double), Closest to the Pin, Longest Drive, Mini Golf.</p>
@@ -427,7 +427,7 @@ const ballOwners = (key) => (S.room?.players || []).filter((p) => ballKey(p) ===
 function showIntro() {
   const h = S.hole, intro = $('#intro');
   const mode = S.room?.settings.mode;
-  const w = Math.round(Math.hypot(h.wind.x, h.wind.y));
+  const wb = Math.hypot(h.wind.x, h.wind.y), w = `${Math.round(wb)} mph ${windLevel(wb).label}${windPeak(h) > wb + 1.5 ? `, gusts ${Math.round(windPeak(h))}` : ''}`;
   let meta = '';
   if (h.drive) meta = `<span>💥 Round ${h.num}</span><span>🌬️ ${w} mph</span><span>Stay in bounds!</span>`;
   else if (mode === 'ctp') meta = `<span>🎯 Round ${h.num}</span><span>${Math.round(Math.hypot(h.pin.x - h.tee.x, h.pin.y - h.tee.y))} yd</span><span>🌬️ ${w} mph</span><span>One shot!</span>`;
@@ -572,7 +572,8 @@ function shotFeedback(a) {
   let msg = null, kind = 'info';
   if (a.meter) {
     const t = { perfect: ['✨ PERFECT SWING!', 'good'], good: ['GREAT SHOT!', 'good'], controlled: ['Controlled — came up a bit short', 'info'], overswing: [`OVERSWING! ${a.errDeg < 0 ? 'Hooked left 🪝' : 'Sliced right 🍌'}`, 'bad'] }[a.meter.grade];
-    if (t) toast(`${t[0]} · POWER ${a.meter.power}%`, t[1], 1800);
+    const dt = { center: 'on line', 'slight-left': 'a touch left', 'slight-right': 'a touch right', 'far-left': 'pulled left', 'far-right': 'pushed right' }[a.meter.dir];
+    if (t) toast(`${t[0]} · POWER ${a.meter.power}%${dt ? ` · ${dt}` : ''}`, t[1], 1800);
   }
   if (a.club !== 'putter' && a.power < 0.08) { msg = 'Whiff?! 😂'; kind = 'bad'; }
   else if (a.drive) { msg = `${a.drive} yd drive${a.drive > 290 ? '! 💥' : ''}`; kind = a.drive > 270 ? 'good' : 'info'; }
@@ -592,7 +593,11 @@ function fireEvent(ball, a, e) {
   switch (e.type) {
     case 'land':
       if (e.surf === 'sand' || e.surf === 'beach' || e.surf === 'waste') R.burst(e.x, e.y, 'sand'); else R.burst(e.x, e.y, 'grass');
-      if (loud) sfx.land(e.surf); break;
+      if (loud) sfx.land(e.surf);
+      if (e.green === 'check') R.floatText(e.x, e.y, 'CHECKED UP!', '#7ef0a8', 16);
+      else if (e.green === 'release') R.floatText(e.x, e.y, 'RELEASE!', '#ffd32a', 16);
+      else if (e.green === 'kick') R.floatText(e.x, e.y, e.side > 0 ? 'KICKED RIGHT' : 'KICKED LEFT', '#8fd3ff', 15);
+      break;
     case 'splash': R.burst(e.x, e.y, 'splash'); if (loud) sfx.splash(); R.shake = mine ? 4 : 0; break;
     case 'oob': R.burst(e.x, e.y, 'poof'); if (loud) sfx.fall(); ball.scale = 0.6; break;
     case 'tree': R.burst(e.x, e.y, 'leaves'); R.shakeTree(e.x, e.y); if (loud) sfx.bonk(); R.floatText(e.x, e.y, 'BONK!', '#ffd32a', 20); if (!mine) feed(funny('tree', player(a.pid)?.name || '?')); break;
@@ -706,7 +711,7 @@ function resetAim() {
 // distance a 100 % swing would travel along the current aim (wind & lie included)
 function fullDist() {
   const b = myBall(); if (!b || !S.hole) return 1;
-  const L = predictLanding(S.hole, { x: b.x, y: b.y }, S.club, S.aimAngle ?? 0, 1, { isTee: me()?.ball?.strokes === 0, powerMult: S.armed && me()?.powerup === 'mega' && S.club !== 'putter' ? 1.3 : 1 });
+  const L = predictLanding(S.hole, { x: b.x, y: b.y }, S.club, S.aimAngle ?? 0, 1, { t0: holeNow(), isTee: me()?.ball?.strokes === 0, powerMult: S.armed && me()?.powerup === 'mega' && S.club !== 'putter' ? 1.3 : 1 });
   return Math.max(1, Math.hypot(L.x - b.x, L.y - b.y));
 }
 // power needed to reach the spot you aimed at → where the PERFECT zone sits on the meter
@@ -769,7 +774,7 @@ window.addEventListener('keydown', (e) => {
 async function shoot(r) {
   S.shotPending = true;
   const angle = S.aimAngle ?? 0;
-  const res = await emit('shot', { club: S.club, angle, power: Math.max(0.02, Math.min(1, r.pos)), swing: { pos: r.pos, target: r.target, dir: r.dir }, usePowerup: S.armed });
+  const res = await emit('shot', { club: S.club, angle, power: Math.max(0.02, Math.min(1, r.pos)), swing: { pos: r.pos, target: r.target, dir: r.dir, aimDir: r.aimDir }, usePowerup: S.armed });
   if (!res.ok) { S.shotPending = false; toast(res.error, 'info'); swing.hide(); }
   setPreparing(false);
 }
@@ -813,10 +818,7 @@ function renderHud() {
     $('#hp-name').textContent = `${f.icon} ${f.name}`;
     $('#hp-meta').textContent = (f.ctp || f.drive ? `Attempt ${S.holeIdx + 1}/${S.holeCount}` : `Hole ${S.holeIdx + 1}/${S.holeCount} · Par ${h.par} · ${h.yards} yd`) + ` · ${COURSES[cr.course]?.name || ''}`;
   }
-  const w = h.wind || { x: 0, y: 0 }, ws = Math.round(Math.hypot(w.x, w.y));
-  $('#wind').classList.toggle('hidden', !!h.mini);
-  $('#wind-arrow').style.transform = `rotate(${Math.atan2(w.y, w.x)}rad)`;
-  $('#wind-mph').textContent = `${ws} mph`;
+  renderWind();
   renderBoard(); renderClubs(); renderShotInfo(); measureHud();
   const p = me();
   const pu = $('#btn-powerup');
@@ -826,6 +828,22 @@ function renderHud() {
   const playing = S.room.players.filter((q) => q.connected && q.ball && !q.ball.done).length;
   if (p?.ball?.done && !p.ball.sitout && S.room.phase === 'playing') { spect.textContent = playing ? `✅ Done! Watching ${playing} friend${playing > 1 ? 's' : ''}…` : '✅ Everyone is done!'; spect.classList.remove('hidden'); }
   else spect.classList.add('hidden');
+}
+// ---- live wind (same deterministic gust pattern the server uses → identical for every player) ----
+const holeNow = () => (S.holeStart ? Math.max(0, (serverNow() - S.holeStart) / 1000) : 0);
+function renderWind() {
+  const h = S.hole; if (!h) return;
+  const box = $('#wind');
+  box.classList.toggle('hidden', !!h.mini);
+  if (h.mini) return;
+  const w = windAt(h, holeNow()), ws = Math.round(w.mph);
+  const base = Math.hypot(h.wind?.x || 0, h.wind?.y || 0);
+  const lv = windLevel(w.mph), peak = Math.round(windPeak(h));
+  $('#wind-arrow').style.transform = `rotate(${Math.atan2(w.y, w.x)}rad)`;
+  $('#wind-mph').textContent = `${ws} mph`;
+  $('#wind-lvl').textContent = lv.label.toUpperCase() + (peak > base + 1.5 ? ` · G${peak}` : '');
+  box.className = `wind w-${lv.key}${w.mph > base * 1.15 + 1 ? ' gusting' : ''}`;
+  box.title = `Wind ${ws} mph (${lv.label})${peak > base + 1.5 ? `, gusting to ${peak}` : ''} — it pushes the ball while it flies`;
 }
 function renderClubs() {
   const wrap = $('#clubs'); wrap.innerHTML = '';
@@ -1144,7 +1162,7 @@ function loop(now) {
     if (mb && canShoot() && S.aimAngle !== undefined && swing.state === 'aim') swing.setTarget(targetPower());
     if (mb && canShoot() && S.aimAngle !== undefined && swing.visible) {
       const c = S.room?.cup && me()?.team ? TEAMS[me().team].color : me()?.avatar.color || '#fff';
-      aim = aimGuide(mb, S.club, S.aimAngle, swing.previewPower(), c, me().ball.strokes === 0);
+      aim = aimGuide(mb, S.club, S.aimAngle + (swing.previewDirDeg() * Math.PI) / 180, swing.previewPower(), c, me().ball.strokes === 0);
       aim.full = swing.state === 'aim';
     }
     S.emotes = S.emotes.filter((e) => now - e.at < 2700);
@@ -1152,7 +1170,7 @@ function loop(now) {
     if (S.choose) markers = S.choose.options.map((o) => ({ x: o.x, y: o.y, best: o.pid === S.choose.best, color: me()?.team ? TEAMS[me().team].color : '#fff', label: `${player(o.pid)?.name || '?'}${o.hazard ? ' ✗' : ` · ${o.dist < 10 ? Math.round(o.dist * 3) + 'ft' : Math.round(o.dist) + 'y'}`}` }));
     R.draw({ time: holeT, dt, balls, aim, emotes: S.emotes, markers });
     if (S.choose) { const left = Math.max(0, Math.ceil((S.choose.deadline - serverNow()) / 1000)); const c = $('#choose-count'); if (c) c.textContent = `${left}s`; }
-    if (Math.floor(now / 250) !== S._tick) { S._tick = Math.floor(now / 250); updateTimer(); }
+    if (Math.floor(now / 250) !== S._tick) { S._tick = Math.floor(now / 250); updateTimer(); renderWind(); }
   } else if (attract) {
     const t = (now - attract.t0) / 1000;
     const h = attract.hole;
@@ -1162,7 +1180,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 function aimGuide(b, clubId, angle, power, color, isTee) {
-  const opts = { isTee, powerMult: S.armed && me()?.powerup === 'mega' && clubId !== 'putter' ? 1.3 : 1 };
+  const opts = { t0: holeNow(), isTee, powerMult: S.armed && me()?.powerup === 'mega' && clubId !== 'putter' ? 1.3 : 1 };
   const L = predictLanding(S.hole, { x: b.x, y: b.y }, clubId, angle, power, opts);
   if (L.putt) return { putt: true, from: { x: b.x, y: b.y }, land: { x: L.x, y: L.y }, color };
   const c = CLUBS[clubId];
