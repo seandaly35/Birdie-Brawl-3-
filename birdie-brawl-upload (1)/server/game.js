@@ -1,6 +1,6 @@
 // Birdie Brawl — authoritative room & match logic.
 import crypto from 'node:crypto';
-import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF } from '../shared/physics.js';
+import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF, meterEffect } from '../shared/physics.js';
 import { getHole, getCTPHole, getDriveHole, COURSES, MODES, FULL_COURSES } from '../shared/courses.js';
 import { records } from './records.js';
 import { Cup } from './cup.js';
@@ -359,6 +359,17 @@ export class Room {
     if (data.usePowerup && p.powerup === 'magnet') { p.ball.magnet = true; used = 'magnet'; p.powerup = null; }
     if (p.ball.magnet) opts.cupMult = 2.4;
 
+    // Swing + location meters: the result is computed here from the player's timing inputs (no dice rolls)
+    let meter = null;
+    const hasMeter = data.timing !== undefined || data.loc !== undefined;
+    if (hasMeter) {
+      const timing = Number(data.timing), loc = Number(data.loc);
+      if (!Number.isFinite(timing) || !Number.isFinite(loc)) return 'Bad swing.';
+      const laser = opts.noError === true;
+      const m = meterEffect(club, timing, loc, p.ball.lie || surfaceAt(h, p.ball.x, p.ball.y), { laser });
+      opts.noError = true; opts.distMult = m.distMult; opts.angleDeg = m.angleDeg; opts.curve = m.curve;
+      meter = { timing: m.timing, loc: m.loc, perfect: m.perfect, power: Math.round(power * 100), laser };
+    }
     const start = { x: p.ball.x, y: p.ball.y };
     p.prev = { x: p.ball.x, y: p.ball.y, strokes: p.ball.strokes, lie: p.ball.lie };
     const sim = simulateShot(h, start, { club, angle, power }, opts);
@@ -373,7 +384,7 @@ export class Room {
     const out = {
       pid, club, power: r1(power * 100) / 100, angle, path: sim.path, events: sim.events, result: sim.result, penalty,
       strokes: b.strokes, pos: { x: b.x, y: b.y }, lie: b.lie, duration: sim.duration, at: t, used,
-      errDeg: sim.errDeg, landing: sim.landing, tee: opts.isTee,
+      errDeg: sim.errDeg, landing: sim.landing, tee: opts.isTee, meter,
     };
 
     const mode = this.settings.mode;

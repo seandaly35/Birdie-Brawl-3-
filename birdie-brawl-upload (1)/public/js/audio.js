@@ -59,5 +59,7 @@ export const sfx = {
   tick() { tone(1200, 0.03, 'square', 0.06); },
   pop() { tone(700, 0.08, 'sine', 0.2, 300); },
   click() { tone(500, 0.04, 'triangle', 0.15); },
+  perfect() { [880, 1320].forEach((f, i) => tone(f, 0.12, 'triangle', 0.18, 0, i * 0.07)); },
+  perfectSwing() { [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.16, 'square', 0.1, 0, i * 0.06)); tone(2093, 0.5, 'sine', 0.15, 0, 0.26); noise(0.5, 0.12, 3000, 0.5, 'bandpass', 0.2); },
   powerup() { [600, 800, 1000, 1300].forEach((f, i) => tone(f, 0.1, 'square', 0.08, 0, i * 0.06)); },
 };

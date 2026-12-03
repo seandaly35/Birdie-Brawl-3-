@@ -2,6 +2,7 @@
 import { Renderer, flightArc, hexA } from './render.js';
 import { drawAvatar, avatarCanvas, COLORS, HATS, FACES } from './avatar.js';
 import { sfx, unlockAudio, isMuted, setMuted } from './audio.js';
+import { SwingMeter } from './swing.js';
 import { CLUBS, CLUB_ORDER, surfaceAt, SURF, predictLanding, lieMultiplier, puttMax } from '/shared/physics.js';
 import { COURSES, MODES, FULL_COURSES, getHole } from '/shared/courses.js';
 import { CUP_FORMATS, CUP_PRESETS, CUP_NAME, TEAMS, presetFormats } from '/shared/cup.js';
@@ -46,7 +47,7 @@ const emit = (ev, data) => new Promise((res) => {
 // ---------- app state ----------
 const S = {
   screen: 'home', me: null, room: null, hole: null, holeIdx: -1, holeCount: 0, holeStart: 0, startAt: 0, deadline: 0, double: false,
-  balls: new Map(), club: 'driver', clubManual: false, drag: null, camMode: 'auto', chat: [], unread: 0, emotes: [], aims: new Map(),
+  balls: new Map(), club: 'driver', clubManual: false, camMode: 'auto', chat: [], unread: 0, emotes: [], preparing: new Map(),
   watch: null, shotPending: false, armed: false, invite: null, final: null, introUntil: 0, lastAimEmit: 0, boardCollapsed: window.innerWidth < 520,
   shownHint: store.get('bb-hint', 0), lastFrameAim: null, holeEndData: null,
 };
@@ -64,7 +65,7 @@ function measureHud() {
   const info = $('#shotinfo').getBoundingClientRect();
   const cb = $('#cupbar').getBoundingClientRect();
   R.safeTop = Math.max(0, Math.max(top.bottom, cb.height ? cb.bottom : 0) + 8 - 70);
-  const hint = $('#hint').getBoundingClientRect();
+  const hint = $('#swing').getBoundingClientRect();
   const botEdge = Math.min(bot.top, info.height ? info.top : bot.top, hint.height ? hint.top : bot.top);
   R.safeBottom = Math.max(0, window.innerHeight - botEdge + 16 - 130);
 }
@@ -363,13 +364,15 @@ async function openModal(kind) {
   $('#modal').classList.remove('hidden');
   if (kind === 'howto') {
     body.innerHTML = `<h2>How to play ⛳</h2>
-      <p><b>Swing:</b> press anywhere on the course, <b>drag back</b> like a slingshot, and <b>release</b>. Drag farther for more power. The dotted arc shows where the ball will land (wind included).</p>
+      <p><b>Aim:</b> tap or drag anywhere on the course to point your shot. The dotted arc shows where a full-power shot lands (wind included). Only you can see your aim.</p>
+      <p><b>Swing meter:</b> tap <b>SWING</b> to start the backswing, then tap again to set your <b>power</b>. The needle then races back, so tap when it crosses the <b>green line</b>. Perfect timing gives full distance; early hooks left, late slices right.</p>
+      <p><b>Location meter:</b> next, stop the <b>AIM</b> needle in the middle. Dead center flies straight; the further off, the bigger the miss.</p>
       <p><b>Clubs:</b> the ★ club is recommended for your distance. Driver goes farthest; wedges stop fast; the putter rolls along the ground.</p>
       <ul><li>🏖️ Bunkers & rough eat distance and accuracy</li><li>🌊 Water / out of bounds = +1 penalty, replay from your last spot</li><li>➰ Arrows on greens show the slope — the ball will break that way</li><li>🌬️ Wind pushes the ball while it's in the air</li><li>🌀 Pads, portals, windmills & drones keep moving — time your shot!</li></ul>
       <p><b>Everyone plays at the same time</b> — you'll see your friends' balls fly in real time. The hole ends when everyone's holed out.</p>
       <p><b>🏆 The Birdie Cup:</b> Red vs Blue teams are drawn at random. Each round uses a different format: Fourball (best ball), Foursomes (alternate shot with one shared ball), Scramble (pick the best shot), Singles, Closest to the Pin and Longest Drive. Win a match for 1 point, halve it for ½. A tie goes to a sudden-death playoff.</p>
       <p><b>Modes:</b> Classic (lowest strokes), Battle (race — finishing order scores points, trailing players get power-ups, last hole is double), Closest to the Pin, Longest Drive, Mini Golf.</p>
-      <p>Tip: on a computer, keys <b>1–6</b> pick clubs and <b>Space</b> toggles the course map.</p>`;
+      <p>On a computer: <b>Space</b> works as the SWING button, <b>←/→</b> fine-tune your aim (hold Shift for bigger steps), <b>1–6</b> pick clubs and <b>V</b> toggles the course map.</p>`;
   } else if (kind === 'records') {
     body.innerHTML = '<h2>🏆 Course records</h2><p>Loading…</p>';
     try {
@@ -396,7 +399,8 @@ function startHoleClient(h, rejoin = false) {
   $('#screen-game').classList.remove('nohole'); S._lastBallKey = null;
   S.hole = h.hole; S.holeIdx = h.holeIdx; S.holeCount = h.holeCount;
   S.holeStart = h.holeStart; S.startAt = h.startAt; S.deadline = h.deadline; S.double = !!h.double;
-  S.balls.clear(); S.aims.clear(); S.watch = null; S.armed = false; S.drag = null; S.shotPending = false;
+  S.balls.clear(); S.preparing.clear(); S.watch = null; S.armed = false; S.shotPending = false;
+  swing.hide(); S.aimFor = null;
   attract = null;
   R.setHole(S.hole);
   $('#holeend').classList.add('hidden'); $('#final').classList.add('hidden');
@@ -441,11 +445,7 @@ function showIntro() {
   S.introTimer = setTimeout(() => { intro.classList.add('hidden'); frameCamera(); maybeHint(); }, ms);
   sfx.whoosh();
 }
-function maybeHint() {
-  if (S.shownHint >= 2) return;
-  $('#hint').classList.remove('hidden');
-  measureHud(); frameCamera();
-}
+function maybeHint() { /* first-time help now lives inside the swing panel */ }
 
 function myBall() { const p = me(); return p?.ball ? S.balls.get(ballKey(p)) : null; }
 function myUnit() { const u = me()?.ball?.unitId; return u ? S.room?.cup?.units?.find((x) => x.id === u) : null; }
@@ -515,15 +515,15 @@ function onShot(sh) {
   S.watch = sh.pid;
   const mine = sh.pid === S.me?.id;
   if (mine) {
-    S.shotPending = false; S.drag = null; S.armed = false;
-    if (S.shownHint < 2) { S.shownHint++; store.set('bb-hint', S.shownHint); }
-    $('#hint').classList.add('hidden');
+    S.shotPending = false; S.armed = false;
+    setTimeout(() => { if (swing.state === 'sent') { swing.hide(); measureHud(); } }, 900);
   }
   if (sh.unitId && mine) S.waitTeam = true;
   // audio only for your own shot (others are quieter)
   if (mine || S.room.players.length <= 2) (sh.club === 'putter' ? sfx.putt() : sfx.swing(sh.power));
   if (sh.used && p) feed(`${p.name} used ${powerupName(sh.used)}!`);
-  S.aims.delete(sh.pid);
+  if (!mine && sh.meter?.perfect && p) feed(`✨ ${p.name} hit a PERFECT swing!`);
+  S.preparing.delete(sh.pid);
 }
 function finishAnim(ball, interrupted = false) {
   const a = ball.anim; if (!a) return;
@@ -564,13 +564,18 @@ function finishAnim(ball, interrupted = false) {
     R.floatText(ball.x, ball.y, txt, p?.avatar.color || '#fff', 22);
   }
   if (mode === 'longest' && a.yards !== undefined) R.floatText(ball.x, ball.y, a.foul ? 'FOUL!' : `${a.yards} yd`, a.foul ? '#ff4757' : (p?.avatar.color || '#fff'), 26);
-  if (mine || myB) { S.clubManual = false; recommendClub(); frameCamera(); renderHud(); }
+  if (mine || myB) { S.clubManual = false; recommendClub(); resetAim(); frameCamera(); renderHud(); }
   if (myB && !mine && a.shared && a.turn === S.me?.id && !a.done) { toast('🔁 Your shot! Partner set you up', 'info'); sfx.powerup(); }
 }
 function shotFeedback(a) {
   const surf = a.lie;
   const s = SURF[surf];
   let msg = null, kind = 'info';
+  if (a.meter && !a.meter.perfect) {
+    const t = { 'good-early': 'Slightly early', 'good-late': 'Slightly late', early: 'Early swing — hooked', late: 'Late swing — sliced' }[a.meter.timing];
+    const l = { 'good-left': 'a touch left', 'good-right': 'a touch right', left: 'pulled left', right: 'pushed right' }[a.meter.loc];
+    if (t || l) toast([t, l].filter(Boolean).join(' · '), (a.meter.timing === 'early' || a.meter.timing === 'late' || a.meter.loc === 'left' || a.meter.loc === 'right') ? 'bad' : 'info', 1800);
+  } else if (a.meter?.perfect) toast('✨ Perfect swing — pure contact!', 'good', 1800);
   if (a.club !== 'putter' && a.power < 0.08) { msg = 'Whiff?! 😂'; kind = 'bad'; }
   else if (a.drive) { msg = `${a.drive} yd drive${a.drive > 290 ? '! 💥' : ''}`; kind = a.drive > 270 ? 'good' : 'info'; }
   if (a.events.some((e) => e.type === 'tree')) { msg = 'BONK! Timber! 🌳'; kind = 'bad'; }
@@ -578,8 +583,8 @@ function shotFeedback(a) {
   else if (a.events.some((e) => e.type === 'lip')) { msg = 'Lipped out! 😩'; kind = 'bad'; }
   else if (surf === 'sand') { msg = (msg ? msg + ' · ' : '') + 'Bunkered 🏖️'; kind = 'bad'; }
   else if (s?.green && a.club !== 'putter') { const d = Math.hypot(S.hole.pin.x - a.pos.x, S.hole.pin.y - a.pos.y); msg = d < 3 ? `Stuck it! ${Math.round(d * 3)} ft 🎯` : 'On the green! ⛳'; kind = 'good'; }
-  else if (!msg && a.club !== 'putter' && Math.abs(a.errDeg) < 0.25 && a.power > 0.6) { msg = 'Pure strike! ✨'; kind = 'good'; }
-  else if (!msg && Math.abs(a.errDeg) > 2.2) { msg = a.errDeg > 0 ? 'Sliced it… 🍌' : 'Hooked it… 🪝'; kind = 'bad'; }
+  else if (!msg && !a.meter && a.club !== 'putter' && Math.abs(a.errDeg) < 0.25 && a.power > 0.6) { msg = 'Pure strike! ✨'; kind = 'good'; }
+  else if (!msg && !a.meter && Math.abs(a.errDeg) > 2.2) { msg = a.errDeg > 0 ? 'Sliced it… 🍌' : 'Hooked it… 🪝'; kind = 'bad'; }
   else if (!msg && surf === 'rough') msg = 'In the rough 🌾';
   if (msg) toast(msg, kind);
 }
@@ -643,7 +648,7 @@ function frameCamera(snap = false) {
   const surf = surfaceAt(h, b.x, b.y);
   const dist = Math.hypot(h.pin.x - b.x, h.pin.y - b.y);
   const reach = h.drive ? 330 : clubReach(S.club, surf) * (S.club === 'putter' ? 1 : 1.15);
-  const ang = S.drag?.angle ?? Math.atan2(h.pin.y - b.y, h.pin.x - b.x);
+  const ang = S.aimAngle ?? Math.atan2(h.pin.y - b.y, h.pin.x - b.x);
   const D = h.drive ? 330 : Math.min(dist * 1.08, reach);
   const qx = b.x + Math.cos(ang) * D, qy = b.y + Math.sin(ang) * D;
   let x0 = Math.min(b.x, qx), x1 = Math.max(b.x, qx), y0 = Math.min(b.y, qy), y1 = Math.max(b.y, qy);
@@ -675,54 +680,99 @@ function cameraTick() {
 }
 
 // =====================================================================
-// INPUT — drag back & release
+// INPUT — aim on the course, then SWING meter → LOCATION meter
+// Aiming is private: nothing about it is ever sent to other players.
 // =====================================================================
-function maxDrag() { return Math.max(140, Math.min(320, Math.min(window.innerWidth, window.innerHeight) * 0.38)); }
+const swing = new SwingMeter($('#swing'), {
+  sfx,
+  onStart: () => { setPreparing(true); $('#emote-pop').classList.add('hidden'); },
+  onCancel: () => setPreparing(false),
+  onShot: (r) => {
+    if (r.perfect) { const b = myBall(); if (b) { R.burst(b.x, b.y, 'sparkle', '#ffd32a'); R.floatText(b.x, b.y, 'PERFECT!', '#ffd32a', 26); } R.shake = 4; }
+    if (S.shownHint < 3) { S.shownHint++; store.set('bb-hint', S.shownHint); }
+    shoot(r);
+  },
+});
+function setPreparing(on) {
+  if (S._prep === on) return;
+  S._prep = on;
+  socket.emit('aim', { on }); // content-free: other players only see "lining up…"
+}
+function aimKey() { const b = myBall(); return b ? `${b.id}:${b.x}:${b.y}` : null; }
+function resetAim() {
+  const b = myBall(); if (!b || !S.hole) return;
+  S.aimAngle = S.hole.drive ? -Math.PI / 2 : Math.atan2(S.hole.pin.y - b.y, S.hole.pin.x - b.x);
+  S.aimFor = aimKey();
+}
+function aimAt(e) {
+  const b = myBall(); if (!b) return;
+  const w = R.toWorld(e.clientX, e.clientY);
+  const dx = w.x - b.x, dy = w.y - b.y;
+  if (Math.hypot(dx, dy) * R.cam.s < 18) return; // too close to the ball to read a direction
+  S.aimAngle = Math.atan2(dy, dx);
+  S.aimFor = aimKey();
+  frameCameraSoon();
+}
+let frameT = null;
+function frameCameraSoon() { clearTimeout(frameT); frameT = setTimeout(() => { if (!swing.busy) frameCamera(); }, 500); }
 canvas.addEventListener('pointerdown', (e) => {
   unlockAudio();
   $('#emote-pop').classList.add('hidden');
-  if (!canShoot()) return;
+  if (!canShoot() || swing.busy || swing.state === 'sent') return;
   try { canvas.setPointerCapture(e.pointerId); } catch {}
-  $('#hint').classList.add('hidden');
-  const b = myBall();
-  S.drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY, power: 0, angle: Math.atan2(S.hole.pin.y - b.y, S.hole.pin.x - b.x), moved: false };
+  S.aiming = e.pointerId;
+  aimAt(e);
+  setPreparing(true);
 });
-canvas.addEventListener('pointermove', (e) => {
-  const d = S.drag; if (!d || d.id !== e.pointerId) return;
-  d.cx = e.clientX; d.cy = e.clientY;
-  const px = d.sx - d.cx, py = d.sy - d.cy, L = Math.hypot(px, py);
-  if (L > 8) { d.angle = Math.atan2(py, px); d.moved = true; }
-  const prev = d.power;
-  d.power = Math.min(1, L / maxDrag());
-  if (Math.floor(prev * 10) !== Math.floor(d.power * 10)) sfx.tick();
-  const now = performance.now();
-  if (now - S.lastAimEmit > 110) { S.lastAimEmit = now; socket.emit('aim', { angle: d.angle, power: d.power, club: S.club, on: true }); }
-});
-const endDrag = (e, cancel) => {
-  const d = S.drag; if (!d || d.id !== e.pointerId) return;
-  S.drag = null;
-  socket.emit('aim', { angle: d.angle, power: 0, club: S.club, on: false });
-  if (cancel || !d.moved || d.power < 0.04 || !canShoot()) return;
-  shoot(d.angle, d.power);
-};
-canvas.addEventListener('pointerup', (e) => endDrag(e, false));
-canvas.addEventListener('pointercancel', (e) => endDrag(e, true));
-canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); S.drag = null; });
+canvas.addEventListener('pointermove', (e) => { if (S.aiming === e.pointerId && canShoot() && !swing.busy) aimAt(e); });
+canvas.addEventListener('pointerup', () => { S.aiming = null; });
+canvas.addEventListener('pointercancel', () => { S.aiming = null; });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   if (S.screen !== 'game') return;
   const list = availableClubs();
   const n = Number(e.key);
-  if (n >= 1 && n <= list.length) { selectClub(list[n - 1]); }
-  if (e.key === ' ') { e.preventDefault(); $('#btn-view').click(); }
-  if (e.key === 'Escape') { S.drag = null; closeChat(); }
+  if (n >= 1 && n <= list.length && !swing.busy) { selectClub(list[n - 1]); }
+  if (e.key === ' ' || e.key === 'Enter') {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (swing.visible && swing.state !== 'sent') { unlockAudio(); swing.press(e.timeStamp || performance.now()); }
+    else if (e.key === ' ') $('#btn-view').click();
+  }
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && canShoot() && !swing.busy && S.aimAngle !== undefined) {
+    e.preventDefault();
+    S.aimAngle += (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 5 : 0.7) * Math.PI / 180;
+    setPreparing(true); frameCameraSoon();
+  }
+  if (e.key === 'v' || e.key === 'V') $('#btn-view').click();
+  if (e.key === 'Escape') { swing.cancel(); closeChat(); }
 });
-async function shoot(angle, power) {
+async function shoot(r) {
   S.shotPending = true;
-  const r = await emit('shot', { club: S.club, angle, power, usePowerup: S.armed });
-  if (!r.ok) { S.shotPending = false; toast(r.error, 'info'); }
+  const angle = S.aimAngle ?? 0;
+  const res = await emit('shot', { club: S.club, angle, power: r.power, timing: r.timing, loc: r.loc, usePowerup: S.armed });
+  if (!res.ok) { S.shotPending = false; toast(res.error, 'info'); swing.hide(); }
+  setPreparing(false);
 }
-function selectClub(id) { S.club = id; S.clubManual = id !== S.recClub; sfx.click(); renderClubs(); frameCamera(); }
+// show / hide the meters as your turn comes and goes
+function updateSwing() {
+  const can = canShoot();
+  if (can) {
+    if (aimKey() !== S.aimFor) resetAim();
+    if (!swing.visible || (swing.state === 'sent' && !S.shotPending)) {
+      if (swing.state === 'sent' && !S.shotPending) { /* waiting for ball to start moving */ }
+      else {
+        const b = myBall();
+        swing.show({ club: S.club, lie: b ? surfaceAt(S.hole, b.x, b.y) : 'tee', laser: S.armed && me()?.powerup === 'laser', firstTime: S.shownHint < 2 });
+        measureHud(); frameCamera();
+      }
+    }
+  } else if (swing.visible && swing.state !== 'sent') {
+    swing.hide(); setPreparing(false); measureHud();
+  }
+}
+function selectClub(id) { if (swing.busy) return; S.club = id; S.clubManual = id !== S.recClub; sfx.click(); renderClubs(); swing.updateClub(id); frameCamera(); }
 
 // =====================================================================
 // HUD
@@ -1015,7 +1065,7 @@ socket.on('hole:start', (h) => { show('game'); startHoleClient(h); });
 socket.on('hole:deadline', (d) => { S.deadline = d.deadline; toast(`⏱️ ${d.by} holed out — 25 seconds left!`, 'info', 3000); });
 socket.on('shot', onShot);
 socket.on('mulligan', (m) => { const b = S.balls.get(m.pid); if (b) { b.anim = null; b.x = m.pos.x; b.y = m.pos.y; b.hidden = false; R.burst(b.x, b.y, 'poof'); } if (m.pid === S.me?.id) { recommendClub(); frameCamera(); } });
-socket.on('aim', (a) => { S.aims.set(a.pid, { ...a, at: performance.now() }); });
+socket.on('aim', (a) => { if (a.preparing) S.preparing.set(a.pid, performance.now()); else S.preparing.delete(a.pid); });
 socket.on('hole:end', (d) => {
   S.room.phase = 'holeEnd';
   hideChoose();
@@ -1066,43 +1116,23 @@ function loop(now) {
       const mine = owners.some((o) => o.id === S.me?.id);
       const color = cupOn && p.team ? TEAMS[p.team].color : p.avatar.color;
       const name = owners.length > 1 ? owners.map((o) => o.name).join(' & ') : p.name;
-      balls.push({ id: key, pids: owners.map((o) => o.id), x: b.x, y: b.y, z: b.z || 0, color, name, me: mine, trail: b.trail, hidden: b.hidden, scale: b.scale, ready: mine && canShoot() && !S.drag, alpha: owners.some((o) => o.connected) ? undefined : 0.4, noTag: b.hidden });
+      const prep = !mine && owners.some((o) => now - (S.preparing.get(o.id) || -1e9) < 20000);
+      balls.push({ id: key, pids: owners.map((o) => o.id), x: b.x, y: b.y, z: b.z || 0, color, name, me: mine, trail: b.trail, hidden: b.hidden, scale: b.scale, ready: mine && canShoot() && !swing.busy, alpha: owners.some((o) => o.connected) ? undefined : 0.4, noTag: b.hidden, sub: prep && !b.anim ? '🏌️ lining up…' : '' });
     }
     balls.sort((a, b) => (a.me ? 1 : 0) - (b.me ? 1 : 0));
-    let aim = null, drag = null;
+    let aim = null;
     const mb = myBall();
-    if (mb && canShoot()) {
-      const c = me()?.avatar.color || '#fff';
-      if (S.drag && S.drag.moved) {
-        aim = aimGuide(mb, S.club, S.drag.angle, S.drag.power, c, me().ball.strokes === 0);
-        drag = { sx: S.drag.sx, sy: S.drag.sy, cx: S.drag.cx, cy: S.drag.cy, power: S.drag.power };
-      } else {
-        const d = Math.hypot(S.hole.pin.x - mb.x, S.hole.pin.y - mb.y);
-        const surf = surfaceAt(S.hole, mb.x, mb.y);
-        aim = { from: { x: mb.x, y: mb.y }, dir: { x: (S.hole.pin.x - mb.x) / (d || 1), y: (S.hole.pin.y - mb.y) / (d || 1) }, len: S.hole.drive ? 120 : Math.min(d, clubReach(S.club, surf)) };
-      }
-    }
-    // other players' live aims
-    const ghostAims = [];
-    for (const [pid, a] of S.aims) {
-      if (!a.on || now - a.at > 1500 || a.power < 0.05) continue;
-      const p = player(pid), b = p && S.balls.get(ballKey(p));
-      if (!b || !p || b.anim || !CLUBS[a.club]) continue;
-      ghostAims.push(aimGuide(b, a.club, a.angle, a.power, S.room?.cup && p.team ? TEAMS[p.team].color : p.avatar.color, p.ball?.strokes === 0));
+    updateSwing();
+    if (mb && canShoot() && S.aimAngle !== undefined && swing.visible) {
+      const c = S.room?.cup && me()?.team ? TEAMS[me().team].color : me()?.avatar.color || '#fff';
+      aim = aimGuide(mb, S.club, S.aimAngle, swing.previewPower(), c, me().ball.strokes === 0);
+      aim.full = swing.state === 'aim';
     }
     S.emotes = S.emotes.filter((e) => now - e.at < 2700);
     let markers = null;
     if (S.choose) markers = S.choose.options.map((o) => ({ x: o.x, y: o.y, best: o.pid === S.choose.best, color: me()?.team ? TEAMS[me().team].color : '#fff', label: `${player(o.pid)?.name || '?'}${o.hazard ? ' ✗' : ` · ${o.dist < 10 ? Math.round(o.dist * 3) + 'ft' : Math.round(o.dist) + 'y'}`}` }));
-    R.draw({ time: holeT, dt, balls, aim, ghostAims, drag, emotes: S.emotes, markers });
+    R.draw({ time: holeT, dt, balls, aim, emotes: S.emotes, markers });
     if (S.choose) { const left = Math.max(0, Math.ceil((S.choose.deadline - serverNow()) / 1000)); const c = $('#choose-count'); if (c) c.textContent = `${left}s`; }
-    // power meter
-    const pw = $('#power');
-    if (S.drag?.moved) {
-      pw.classList.remove('hidden');
-      $('#power-fill').style.width = `${Math.round(S.drag.power * 100)}%`;
-      const reach = S.hole.mini ? 0 : clubReach(S.club, surfaceAt(S.hole, mb.x, mb.y));
-      $('#power-txt').textContent = `${Math.round(S.drag.power * 100)}%` + (reach && S.club !== 'putter' ? ` · ${Math.round(reach * S.drag.power)} yd` : '');
-    } else pw.classList.add('hidden');
     if (Math.floor(now / 250) !== S._tick) { S._tick = Math.floor(now / 250); updateTimer(); }
   } else if (attract) {
     const t = (now - attract.t0) / 1000;
@@ -1473,7 +1503,7 @@ function resumeCupOverlay() {
 // =====================================================================
 async function boot() {
   initHome(); initLobby(); initSocial();
-  if (location.search.includes('bbdebug')) window.__bb = { S, canShoot, me, myBall, R, emit }; // used by automated browser tests
+  if (location.search.includes('bbdebug')) window.__bb = { S, canShoot, me, myBall, R, emit, get swing() { return swing; } }; // used by automated browser tests
   const m = location.pathname.match(/^\/(?:r|join)\/([A-Za-z0-9]{5})/) || location.search.match(/[?&]room=([A-Za-z0-9]{5})/);
   if (m) {
     S.invite = m[1].toUpperCase();

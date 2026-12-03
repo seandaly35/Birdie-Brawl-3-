@@ -131,12 +131,12 @@ io.on('connection', (socket) => {
     room.cup.forceTie = true;
   }));
   socket.on('emote', wrap((e) => { const { room, pid } = ctx(); if (room) room.emote(pid, e); }));
-  socket.on('aim', (d) => { // live aim preview for spectators (throttled client-side, not authoritative)
+  // PRIVATE AIMING: aim direction, power, club and meters never leave the shooter's device.
+  // Others only learn that someone is "lining up" — no data about the shot.
+  socket.on('aim', (d) => {
     const { room, pid } = ctx();
-    if (!room || room.phase !== 'playing' || !d) return;
-    const a = Number(d.angle), p = Number(d.power);
-    if (!Number.isFinite(a) || !Number.isFinite(p)) return;
-    socket.to(room.code).volatile.emit('aim', { pid, angle: a, power: Math.max(0, Math.min(1, p)), club: String(d.club || '').slice(0, 8), on: !!d.on });
+    if (!room || room.phase !== 'playing') return;
+    socket.to(room.code).volatile.emit('aim', { pid, preparing: !!(d && d.on) });
   });
   socket.on('disconnect', () => {
     const { room } = ctx();

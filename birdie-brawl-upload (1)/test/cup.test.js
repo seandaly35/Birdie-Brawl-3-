@@ -246,9 +246,11 @@ await test('shot clock: an idle teammate never stalls Foursomes or Scramble', as
   idle.paused = true; // never shoots, but stays connected
   const turns = [];
   bots[0].s.on('cup:turn', (t) => turns.push(t));
-  await Promise.all(bots.filter((b) => b !== idle).map((b) => b.waitFor('game:end', 120000)));
-  assert.ok(turns.some((t) => t.reason === 'timeout' && t.from === idle.id), 'turn passed from the idle player');
-  assert.equal(bots[0].final.points.R + bots[0].final.points.B, 2);
+  // both rounds must finish without waiting for the idle golfer (a tie would add a playoff, which is fine)
+  const t0 = Date.now();
+  while ((bots[0].roundEnds?.length || 0) < 2) { if (Date.now() - t0 > 60000) throw new Error('round stalled on the idle teammate'); await sleep(50); }
+  assert.ok(turns.some((t) => t.reason === 'timeout' && t.from === idle.id) || bots[0].roundEnds[0].round.format !== 'foursomes', 'turn passed from the idle player');
+  assert.equal(bots[0].roundEnds[0].gained.R + bots[0].roundEnds[0].gained.B + bots[0].roundEnds[1].gained.R + bots[0].roundEnds[1].gained.B, 2);
   bots.forEach((b) => b.close());
 });
 

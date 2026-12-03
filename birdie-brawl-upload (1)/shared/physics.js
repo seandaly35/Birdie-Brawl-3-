@@ -250,6 +250,52 @@ export function predictLanding(hole, start, clubId, angle, power, opts = {}) {
   return { x: start.x + L.vx * T + 0.5 * ax * T * T, y: start.y + L.vy * T + 0.5 * ay * T * T, t: T, vz, z0, vx: L.vx, vy: L.vy, ax, ay };
 }
 
+// ---------- swing meter → shot (deterministic, skill-based) ----------
+// timing: ms the second swing tap was early (<0) or late (>0) vs. the impact line
+// loc:    where the location-meter needle stopped, -1 (far left) … +1 (far right)
+export const METER = {
+  PERFECT_MS: 35, GOOD_MS: 90, MISS_MS: 250,
+  LOC_PERFECT: 0.08, LOC_GOOD: 0.25,
+  MAX_DEV: { driver: 10, wood: 9, iron: 7, wedge: 5.5, chip: 4.5, putter: 5 },
+  CURVE: { driver: 16, wood: 14, iron: 11, wedge: 7, chip: 4, putter: 0 },
+  LIE: { rough: 1.3, sand: 1.6, waste: 1.4, beach: 1.4, rock: 1.3 },
+};
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+export function timingGrade(ms) {
+  const q = Math.abs(ms);
+  if (q <= METER.PERFECT_MS) return 'perfect';
+  if (q <= METER.GOOD_MS) return ms < 0 ? 'good-early' : 'good-late';
+  return ms < 0 ? 'early' : 'late';
+}
+export function locGrade(loc) {
+  const q = Math.abs(loc);
+  if (q <= METER.LOC_PERFECT) return 'perfect';
+  if (q <= METER.LOC_GOOD) return loc < 0 ? 'good-left' : 'good-right';
+  return loc < 0 ? 'left' : 'right';
+}
+export function meterEffect(clubId, timing, loc, lie = 'fairway', opts = {}) {
+  timing = Math.max(-METER.MISS_MS, Math.min(METER.MISS_MS, Number(timing) || 0));
+  loc = Math.max(-1, Math.min(1, Number(loc) || 0));
+  const tq = Math.abs(timing);
+  // distance: perfect = full, good = up to -6%, poor = down to -30%
+  let distMult = 1;
+  if (tq > METER.PERFECT_MS) distMult -= Math.min(1, (tq - METER.PERFECT_MS) / (METER.GOOD_MS - METER.PERFECT_MS)) * 0.06;
+  if (tq > METER.GOOD_MS) distMult -= Math.min(1, (tq - METER.GOOD_MS) / (METER.MISS_MS - METER.GOOD_MS)) * 0.24;
+  // direction: perfect location = dead straight
+  const lq = Math.abs(loc);
+  let angleDeg = lq <= METER.LOC_PERFECT ? 0 : Math.sign(loc) * ((lq - METER.LOC_PERFECT) / (1 - METER.LOC_PERFECT)) * (METER.MAX_DEV[clubId] ?? 7);
+  // curve: early timing hooks (left), late timing slices (right); a wild location adds more
+  const tc = Math.sign(timing) * clamp01((tq - METER.PERFECT_MS) / (METER.MISS_MS - METER.PERFECT_MS));
+  const lc = Math.sign(loc) * clamp01((lq - METER.LOC_GOOD) / (1 - METER.LOC_GOOD));
+  let curve = Math.max(-1, Math.min(1, tc * 0.7 + lc * 0.8));
+  const lieMult = METER.LIE[lie] || 1;
+  angleDeg *= lieMult; curve *= lieMult;
+  if (clubId === 'putter') curve = 0;
+  if (opts.laser) { angleDeg = 0; curve = 0; }
+  const tg = timingGrade(timing), lg = locGrade(loc);
+  return { distMult, angleDeg, curve, timing: tg, loc: lg, perfect: tg === 'perfect' && lg === 'perfect' };
+}
+
 // ---------- the simulation ----------
 /**
  * Simulate a shot to rest.
@@ -259,7 +305,7 @@ export function predictLanding(hole, start, clubId, angle, power, opts = {}) {
 export function simulateShot(hole, start, shot, opts = {}) {
   const club = CLUBS[shot.club] || CLUBS.iron;
   const rng = opts.rng || Math.random;
-  const power = Math.max(0.02, Math.min(1, shot.power));
+  const power = Math.max(0.02, Math.min(1, shot.power)) * (opts.distMult || 1);
   const startSurf = surfaceAt(hole, start.x, start.y);
   const sdef = SURF[startSurf] || SURF.rough;
 
@@ -267,7 +313,8 @@ export function simulateShot(hole, start, shot, opts = {}) {
   let errStd = club.err * power * power + (club.id === 'putter' ? 0.15 : 1) * (sdef.err || 0);
   if (opts.noError) errStd = 0;
   const errDeg = gauss(rng) * errStd * 0.6;
-  const angle = shot.angle + (errDeg * Math.PI) / 180;
+  const angle = shot.angle + ((errDeg + (opts.angleDeg || 0)) * Math.PI) / 180;
+  const curveA = (opts.curve || 0) * (METER.CURVE[club.id] ?? 10); // sideways yd/s² while airborne
 
   const L = launch(hole, start, club, angle, power, opts);
   const b = { x: start.x, y: start.y, z: L.z0, vx: L.vx, vy: L.vy, vz: L.vz };
@@ -331,6 +378,10 @@ export function simulateShot(hole, start, shot, opts = {}) {
     if (padCool > 0) padCool -= SIM_DT;
 
     if (mode === 'air') {
+      if (curveA) { // hook/slice: push sideways relative to the direction of travel (+ = right)
+        const hv = Math.hypot(b.vx, b.vy) || 1;
+        b.vx += (-b.vy / hv) * curveA * SIM_DT; b.vy += (b.vx / hv) * curveA * SIM_DT;
+      }
       b.vx += wx * SIM_DT; b.vy += wy * SIM_DT; b.vz -= GRAVITY * SIM_DT;
       b.x += b.vx * SIM_DT; b.y += b.vy * SIM_DT; b.z += b.vz * SIM_DT;
       obstacles();
@@ -422,7 +473,7 @@ export function simulateShot(hole, start, shot, opts = {}) {
     path, events, result, landing,
     end: { x: r2(b.x), y: r2(b.y) },
     endSurf: result === 'rest' ? surfaceAt(hole, b.x, b.y) : result,
-    errDeg: r2(errDeg),
+    errDeg: r2(errDeg + (opts.angleDeg || 0)),
     duration: r2(t),
   };
 }

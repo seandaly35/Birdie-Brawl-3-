@@ -170,6 +170,7 @@ export class Cup {
     this.units.clear();
     const fmt = CUP_FORMATS[rd.format];
     const hole = rd.holes[rd.holeIdx];
+    const sharedBalls = [];
     const nb = (id) => ({ id, x: hole.tee.x, y: hole.tee.y, strokes: 0, done: false, dnf: false, busyUntil: 0, holedAt: 0, lie: surfaceAt(hole, hole.tee.x, hole.tee.y), magnet: false });
     for (const p of room.playersList()) { p.ball = null; p.prev = null; }
     for (const m of rd.matches) {
@@ -180,7 +181,7 @@ export class Cup {
           const b = nb(`${m.id}${side}`);
           b.shared = true; b.members = mem; b.turnIdx = (this.roundIdx + rd.holeIdx) % mem.length; b.turn = mem[b.turnIdx];
           for (const pid of mem) { const p = room.players.get(pid); if (p) p.ball = b; }
-          this.startTurnClock(b, room.startAt - Date.now() + 1000);
+          sharedBalls.push(b);
         } else if (fmt.scramble) {
           const u = { id: `${m.id}${side}`, members: mem, strokes: 0, done: false, dnf: false, choosing: false, options: null };
           this.units.set(u.id, u);
@@ -199,6 +200,8 @@ export class Cup {
     this.sub = 'playing';
     const limit = fmt.ctp || fmt.drive ? 45_000 : hole.mini ? 150_000 : fmt.scramble || fmt.shared ? 300_000 : 240_000;
     room.beginHole(hole, rd.holeIdx, rd.holes.length, limit, { cup: true, round: this.roundIdx, format: rd.format });
+    // start shot clocks only after beginHole (it clears the room's timers)
+    for (const b of sharedBalls) this.startTurnClock(b, room.startAt - Date.now());
   }
 
   // ---------- shots ----------

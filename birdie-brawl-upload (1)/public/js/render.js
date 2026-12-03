@@ -183,7 +183,8 @@ export class Renderer {
     this.drawParticles(frame.dt || 0.016);
     ctx.restore();
     // screen-space overlays
-    for (const b of balls) this.drawTag(b, t);
+    this._tags = [];
+    for (const b of [...balls].sort((a, b) => (b.me ? 1 : 0) - (a.me ? 1 : 0))) this.drawTag(b, t);
     this.drawTexts(frame.dt || 0.016);
     if (frame.emotes) this.drawEmotes(frame.emotes, balls);
     if (frame.drag) this.drawDrag(frame.drag);
@@ -733,10 +734,14 @@ export class Renderer {
     const { ctx } = this;
     const p = this.toScreen(b.x, b.y, b.z);
     const r = this.ballRadius(b.z) * this.cam.s;
-    const label = b.me ? 'YOU' : b.name;
+    const label = (b.me ? 'YOU' : b.name) + (b.sub ? `  ${b.sub}` : '');
     ctx.font = '700 11px Fredoka, system-ui, sans-serif';
     const w = ctx.measureText(label).width + 12;
-    const x = p.x - w / 2, y = p.y - r - 22;
+    let x = p.x - w / 2, y = p.y - r - 22;
+    // stack tags that would overlap (e.g. everyone on the tee)
+    this._tags ||= [];
+    for (let k = 0; k < 6 && this._tags.some((q) => x < q.x + q.w && x + w > q.x && Math.abs(y - q.y) < 17); k++) y -= 18;
+    this._tags.push({ x, y, w });
     ctx.globalAlpha = b.me ? 1 : 0.85;
     ctx.fillStyle = b.color; ctx.beginPath(); ctx.roundRect(x, y, w, 16, 8); ctx.fill();
     ctx.fillStyle = 'rgba(0,0,0,0.75)'; ctx.textAlign = 'center'; ctx.fillText(label, p.x, y + 12);
