@@ -118,7 +118,18 @@ io.on('connection', (socket) => {
   socket.on('game:skip', wrap(() => { const { room, pid } = ctx(); return room ? room.skipHole(pid) : 'No room'; }));
   socket.on('shot', wrap((d) => { const { room, pid } = ctx(); return room ? room.shoot(pid, d) : 'No room'; }));
   socket.on('mulligan', wrap(() => { const { room, pid } = ctx(); return room ? room.mulligan(pid) : 'No room'; }));
-  socket.on('chat', wrap((t) => { const { room, pid } = ctx(); return room ? room.chatMsg(pid, t) : 'No room'; }));
+  socket.on('chat', wrap((t, team) => {
+    const { room, pid } = ctx();
+    if (!room) return 'No room';
+    if (t && typeof t === 'object') return room.chatMsg(pid, t.text, !!t.team);
+    return room.chatMsg(pid, t, !!team);
+  }));
+  socket.on('cup:pick', wrap((choice) => { const { room, pid } = ctx(); return room ? room.pickShot(pid, choice) : 'No room'; }));
+  socket.on('debug:tie', wrap(() => { // test-only hook (BB_FAST=1): force the Cup to finish level to exercise the playoff
+    const { room } = ctx();
+    if (process.env.BB_FAST !== '1' || !room?.cup) return 'Not available';
+    room.cup.forceTie = true;
+  }));
   socket.on('emote', wrap((e) => { const { room, pid } = ctx(); if (room) room.emote(pid, e); }));
   socket.on('aim', (d) => { // live aim preview for spectators (throttled client-side, not authoritative)
     const { room, pid } = ctx();
@@ -132,6 +143,10 @@ io.on('connection', (socket) => {
     if (room) room.disconnect(socket.id);
   });
 });
+
+// never let one room's bug take the whole server (and every other room) down
+process.on('uncaughtException', (e) => console.error('uncaught', e));
+process.on('unhandledRejection', (e) => console.error('unhandled', e));
 
 server.listen(PORT, () => console.log(`⛳ Birdie Brawl running on http://localhost:${PORT}`));
 export { server, manager };

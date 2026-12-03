@@ -4,6 +4,7 @@ import { drawAvatar, avatarCanvas, COLORS, HATS, FACES } from './avatar.js';
 import { sfx, unlockAudio, isMuted, setMuted } from './audio.js';
 import { CLUBS, CLUB_ORDER, surfaceAt, SURF, predictLanding, lieMultiplier, puttMax } from '/shared/physics.js';
 import { COURSES, MODES, FULL_COURSES, getHole } from '/shared/courses.js';
+import { CUP_FORMATS, CUP_PRESETS, CUP_NAME, TEAMS, presetFormats } from '/shared/cup.js';
 
 // ---------- tiny DOM helpers ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -61,7 +62,8 @@ function measureHud() {
   const top = $('.hud-top').getBoundingClientRect();
   const bot = $('.hud-bottom').getBoundingClientRect();
   const info = $('#shotinfo').getBoundingClientRect();
-  R.safeTop = Math.max(0, top.bottom + 8 - 70);
+  const cb = $('#cupbar').getBoundingClientRect();
+  R.safeTop = Math.max(0, Math.max(top.bottom, cb.height ? cb.bottom : 0) + 8 - 70);
   const hint = $('#hint').getBoundingClientRect();
   const botEdge = Math.min(bot.top, info.height ? info.top : bot.top, hint.height ? hint.top : bot.top);
   R.safeBottom = Math.max(0, window.innerHeight - botEdge + 16 - 130);
@@ -159,6 +161,7 @@ function enterRoom(r) {
   history.replaceState(null, '', `/r/${r.state.code}`);
   renderChat();
   if (r.hole) { startHoleClient(r.hole, true); show('game'); renderHud(); }
+  else if (r.state.cup && ['reveal', 'roundIntro', 'roundEnd'].includes(r.state.phase)) { show('game'); resumeCupOverlay(); }
   else if (r.state.phase === 'finished') { show('lobby'); renderLobby(); }
   else { show('lobby'); renderLobby(); }
 }
@@ -208,8 +211,18 @@ function renderLobby() {
     b.onclick = () => { if (!host) return; sfx.click(); emit('room:settings', { ...set, mode: m.id, holes: m.def, course: m.id === 'mini' ? 'mini' : set.course === 'mini' ? 'tropical' : set.course }); };
     modes.appendChild(b);
   }
+  const cupMode = set.mode === 'cup';
+  for (const b of modes.children) if (b.textContent.includes(CUP_NAME)) b.classList.add('cup-mode');
   const courses = $('#courses'); courses.innerHTML = '';
   const list = set.mode === 'mini' ? ['mini'] : FULL_COURSES;
+  if (cupMode) {
+    const b = el('button', 'course rotate' + (set.course === 'rotate' ? ' sel' : ''));
+    const art = el('div', 'rotate-art'); art.textContent = '🌴🌵🏔️🏙️🔮';
+    const info = el('div', 'cinfo'); info.append(el('b', '', '🔀 Rotate courses'), el('small', '', 'A different course every round'));
+    b.append(art, info);
+    b.onclick = () => { if (!host) return; sfx.click(); emit('room:settings', { ...set, course: 'rotate' }); };
+    courses.appendChild(b);
+  }
   for (const id of list) {
     const c = COURSES[id];
     const b = el('button', 'course' + (set.course === id ? ' sel' : ''));
@@ -226,10 +239,22 @@ function renderLobby() {
     b.onclick = () => { if (!host) return; sfx.click(); emit('room:settings', { ...set, holes: n }); };
     seg.appendChild(b);
   }
+  renderCupLobby(st, host);
   $('#btn-start').classList.toggle('hidden', !host);
   $('#wait-host').classList.toggle('hidden', host);
-  $('#btn-start').textContent = st.players.length < 2 ? 'Tee Off Solo (practice) ⛳' : `Tee Off with ${st.players.length} players! ⛳`;
-  setAttract(set.course);
+  const n = st.players.filter((p) => p.connected).length;
+  if (cupMode) {
+    const ok = n >= 2 && n % 2 === 0;
+    $('#btn-start').textContent = ok ? `START CUP 🏆 (${n / 2} vs ${n / 2})` : n < 2 ? 'Need at least 2 golfers' : `Need an even number (${n} here)`;
+    $('#btn-start').disabled = !ok;
+    $('#btn-start').classList.toggle('cup-start', true);
+    $('#wait-host').textContent = ok ? 'Waiting for the host to START CUP… 🏆' : `Waiting for golfers — the Cup needs an even number (${n} here)`;
+  } else {
+    $('#btn-start').disabled = false; $('#btn-start').classList.remove('cup-start');
+    $('#btn-start').textContent = st.players.length < 2 ? 'Tee Off Solo (practice) ⛳' : `Tee Off with ${st.players.length} players! ⛳`;
+    $('#wait-host').textContent = 'Waiting for the host to start… 🏌️';
+  }
+  setAttract(set.course === 'rotate' ? null : set.course);
 }
 function inviteUrl() { return `${location.origin}/r/${S.room.code}`; }
 function copied(msg = 'Link copied! Paste it in your group chat 🎉') {
@@ -265,7 +290,7 @@ async function leaveRoom() {
 // =====================================================================
 // CHAT, EMOTES, MENU, MODALS
 // =====================================================================
-const TRASH = ['Nice shot… for a beginner 😏', 'Is that a golf ball or a boomerang? 🪃', 'Grip it and rip it! 💪', 'The water says hi 🐟', 'Bet you can\'t sink that 👀', 'Fore! (That one\'s for you)', 'Respect. That was clean 🫡', 'Choke alert! 🚨', 'My grandma putts better 👵', 'GG, well played 🤝'];
+const TRASH = ['Nice shot… for a beginner 😏', 'Is that a golf ball or a boomerang? 🪃', 'Grip it and rip it! 💪', 'The water says hi 🐟', 'Bet you can\'t sink that 👀', 'Fore! (That one\'s for you)', 'Respect. That was clean 🫡', 'Choke alert! 🚨', 'My grandma putts better 👵', 'GG, well played 🤝', 'Let\'s go team! 💪', 'Nice partner shot 🤝', 'That point is OURS 🏆'];
 const EMOTES = ['👏', '😂', '🔥', '😱', '😎', '🐐', '💩', '🎯', '🤡', '🙏', '😭', '🥶', '🫡', '💀', '🏌️', '🐦'];
 function renderChat() {
   const list = $('#chat-list'); list.innerHTML = '';
@@ -274,7 +299,8 @@ function renderChat() {
   updateUnread();
 }
 function chatEl(m) {
-  const d = el('div', 'msg' + (m.sys ? ' sys' : ''));
+  const d = el('div', 'msg' + (m.sys ? ' sys' : '') + (m.team ? ' team-' + m.team : ''));
+  if (m.team) d.appendChild(el('span', 'tm-tag', `${TEAMS[m.team].short} TEAM`));
   if (!m.sys) { const b = el('b', '', m.name); b.style.color = m.color; d.appendChild(b); }
   d.appendChild(document.createTextNode(m.text));
   return d;
@@ -282,7 +308,15 @@ function chatEl(m) {
 function updateUnread() {
   for (const id of ['#lobby-unread', '#game-unread']) { const b = $(id); b.textContent = S.unread; b.classList.toggle('hidden', !S.unread); }
 }
-function openChat() { $('#chat').classList.add('open'); S.unread = 0; updateUnread(); const l = $('#chat-list'); l.scrollTop = l.scrollHeight; }
+function renderChatTabs() {
+  const t = me()?.team;
+  $('#chat-tabs').classList.toggle('hidden', !t);
+  if (!t) S.chatTeam = false;
+  document.querySelectorAll('#chat-tabs button').forEach((b) => b.classList.toggle('sel', (b.dataset.ch === 'team') === !!S.chatTeam));
+  if (t) $('#chat-tabs button[data-ch=team]').textContent = `${TEAMS[t].emoji} ${TEAMS[t].name} only`;
+  $('#chat-input').placeholder = S.chatTeam ? 'Secret team strategy… 🤫' : 'Talk some (friendly) trash…';
+}
+function openChat() { renderChatTabs(); $('#chat').classList.add('open'); S.unread = 0; updateUnread(); const l = $('#chat-list'); l.scrollTop = l.scrollHeight; }
 function closeChat() { $('#chat').classList.remove('open'); $('#chat-input').blur(); }
 function initSocial() {
   $('#chat-close').onclick = closeChat;
@@ -291,8 +325,9 @@ function initSocial() {
     e.preventDefault();
     const v = $('#chat-input').value.trim(); if (!v) return;
     $('#chat-input').value = '';
-    const r = await emit('chat', v); if (!r.ok) copied(r.error);
+    const r = await emit('chat', S.chatTeam ? { text: v, team: true } : v); if (!r.ok) copied(r.error);
   };
+  document.querySelectorAll('#chat-tabs button').forEach((b) => (b.onclick = () => { S.chatTeam = b.dataset.ch === 'team'; renderChatTabs(); }));
   const q = $('#quick');
   for (const t of TRASH) { const b = el('button', '', t); b.onclick = () => emit('chat', t); q.appendChild(b); }
   const pop = $('#emote-pop');
@@ -332,6 +367,7 @@ async function openModal(kind) {
       <p><b>Clubs:</b> the ★ club is recommended for your distance. Driver goes farthest; wedges stop fast; the putter rolls along the ground.</p>
       <ul><li>🏖️ Bunkers & rough eat distance and accuracy</li><li>🌊 Water / out of bounds = +1 penalty, replay from your last spot</li><li>➰ Arrows on greens show the slope — the ball will break that way</li><li>🌬️ Wind pushes the ball while it's in the air</li><li>🌀 Pads, portals, windmills & drones keep moving — time your shot!</li></ul>
       <p><b>Everyone plays at the same time</b> — you'll see your friends' balls fly in real time. The hole ends when everyone's holed out.</p>
+      <p><b>🏆 The Birdie Cup:</b> Red vs Blue teams are drawn at random. Each round uses a different format: Fourball (best ball), Foursomes (alternate shot with one shared ball), Scramble (pick the best shot), Singles, Closest to the Pin and Longest Drive. Win a match for 1 point, halve it for ½. A tie goes to a sudden-death playoff.</p>
       <p><b>Modes:</b> Classic (lowest strokes), Battle (race — finishing order scores points, trailing players get power-ups, last hole is double), Closest to the Pin, Longest Drive, Mini Golf.</p>
       <p>Tip: on a computer, keys <b>1–6</b> pick clubs and <b>Space</b> toggles the course map.</p>`;
   } else if (kind === 'records') {
@@ -348,7 +384,7 @@ async function openModal(kind) {
     } catch { body.innerHTML = '<h2>🏆 Course records</h2><p>Could not load records.</p>'; }
   } else if (kind === 'history') {
     const h = store.get('bb-history', []);
-    body.innerHTML = `<h2>📜 My matches</h2>` + (h.length ? `<table><tr><th>When</th><th>Game</th><th>Place</th><th>Winner</th></tr>${h.map((m) => `<tr><td>${new Date(m.at).toLocaleDateString()}</td><td>${MODES[m.mode]?.emoji || ''} ${esc(COURSES[m.course]?.name || '')}</td><td>${m.place}/${m.of}</td><td>${esc(m.winner)}</td></tr>`).join('')}</table>` : '<p>No matches yet — go play one! 🏌️</p>');
+    body.innerHTML = `<h2>📜 My matches</h2>` + (h.length ? `<table><tr><th>When</th><th>Game</th><th>Place</th><th>Winner</th></tr>${h.map((m) => `<tr><td>${new Date(m.at).toLocaleDateString()}</td><td>${MODES[m.mode]?.emoji || ''} ${esc(COURSES[m.course]?.name || '')}</td><td>${m.of ? `${m.place}/${m.of}` : esc(m.place)}</td><td>${esc(m.winner)}</td></tr>`).join('')}</table>` : '<p>No matches yet — go play one! 🏌️</p>');
   }
 }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
@@ -357,13 +393,14 @@ function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&am
 // GAME: holes, balls, shots
 // =====================================================================
 function startHoleClient(h, rejoin = false) {
+  $('#screen-game').classList.remove('nohole'); S._lastBallKey = null;
   S.hole = h.hole; S.holeIdx = h.holeIdx; S.holeCount = h.holeCount;
   S.holeStart = h.holeStart; S.startAt = h.startAt; S.deadline = h.deadline; S.double = !!h.double;
   S.balls.clear(); S.aims.clear(); S.watch = null; S.armed = false; S.drag = null; S.shotPending = false;
   attract = null;
   R.setHole(S.hole);
   $('#holeend').classList.add('hidden'); $('#final').classList.add('hidden');
-  for (const p of S.room?.players || []) ensureBall(p.id, p.ball);
+  for (const p of S.room?.players || []) if (p.ball) ensureBall(p.ball.id || p.id, p.ball);
   S.clubManual = false; S.camMode = 'auto';
   recommendClub();
   // flyover: show whole hole, then zoom to your ball
@@ -371,12 +408,19 @@ function startHoleClient(h, rejoin = false) {
   if (!rejoin || serverNow() < S.startAt) showIntro();
   renderHud();
 }
-function ensureBall(pid, b) {
-  let ball = S.balls.get(pid);
-  if (!ball) { ball = { id: pid, x: S.hole.tee.x, y: S.hole.tee.y, z: 0, anim: null, trail: [], hidden: false }; S.balls.set(pid, ball); }
-  if (b && !ball.anim) { ball.x = b.x; ball.y = b.y; ball.hidden = b.done && !b.dnf && S.room?.settings.mode !== 'ctp' && S.room?.settings.mode !== 'longest'; }
+// Balls are keyed by ball id: normally the player's id, but Foursomes partners share one ball.
+function ensureBall(key, b) {
+  let ball = S.balls.get(key);
+  if (!ball) { ball = { id: key, x: S.hole.tee.x, y: S.hole.tee.y, z: 0, anim: null, trail: [], hidden: false }; S.balls.set(key, ball); }
+  if (b && !ball.anim && !ball.hazardWait) {
+    ball.x = b.x; ball.y = b.y;
+    const oneShot = S.hole.ctp || S.hole.drive || S.room?.settings.mode === 'ctp' || S.room?.settings.mode === 'longest';
+    ball.hidden = !!b.sitout || (b.done && !b.dnf && !oneShot);
+  }
   return ball;
 }
+const ballKey = (p) => (p?.ball ? p.ball.id || p.id : null);
+const ballOwners = (key) => (S.room?.players || []).filter((p) => ballKey(p) === key);
 function showIntro() {
   const h = S.hole, intro = $('#intro');
   const mode = S.room?.settings.mode;
@@ -385,7 +429,11 @@ function showIntro() {
   if (h.drive) meta = `<span>💥 Round ${h.num}</span><span>🌬️ ${w} mph</span><span>Stay in bounds!</span>`;
   else if (mode === 'ctp') meta = `<span>🎯 Round ${h.num}</span><span>${Math.round(Math.hypot(h.pin.x - h.tee.x, h.pin.y - h.tee.y))} yd</span><span>🌬️ ${w} mph</span><span>One shot!</span>`;
   else meta = `<span>Par ${h.par}</span><span>${h.yards} yd</span>${h.mini ? '' : `<span>🌬️ ${w} mph</span>`}${h.elev ? `<span>⛰️ ${h.elev} yd drop</span>` : ''}`;
-  intro.innerHTML = `<div class="i-hole">${h.drive ? 'LONGEST DRIVE' : mode === 'ctp' ? 'CLOSEST TO THE PIN' : `HOLE ${S.holeIdx + 1} OF ${S.holeCount}`}</div><div class="i-name">${esc(h.name)}</div><div class="i-meta">${meta}</div>${S.double ? '<div class="i-double">⚡ FINAL HOLE — DOUBLE POINTS ⚡</div>' : ''}`;
+  const cr = S.room?.cup?.round, cf = cr && CUP_FORMATS[cr.format];
+  const top = cf ? `${cf.icon} ${cf.name.toUpperCase()} · ${cf.ctp || cf.drive ? 'ATTEMPT' : 'HOLE'} ${S.holeIdx + 1} OF ${S.holeCount}` : h.drive ? 'LONGEST DRIVE' : mode === 'ctp' ? 'CLOSEST TO THE PIN' : `HOLE ${S.holeIdx + 1} OF ${S.holeCount}`;
+  const myM = cf && myMatch();
+  const vs = myM ? `<div class="i-vs">${teamNames(myM.red, 'R')} <i>vs</i> ${teamNames(myM.blue, 'B')}</div>` : '';
+  intro.innerHTML = `<div class="i-hole">${top}</div><div class="i-name">${esc(h.name)}</div><div class="i-meta">${meta}</div>${vs}${S.double ? '<div class="i-double">⚡ FINAL HOLE — DOUBLE POINTS ⚡</div>' : ''}`;
   intro.classList.remove('hidden');
   clearTimeout(S.introTimer);
   const ms = Math.max(1200, S.startAt - serverNow());
@@ -399,11 +447,14 @@ function maybeHint() {
   measureHud(); frameCamera();
 }
 
-function myBall() { return S.me ? S.balls.get(S.me.id) : null; }
+function myBall() { const p = me(); return p?.ball ? S.balls.get(ballKey(p)) : null; }
+function myUnit() { const u = me()?.ball?.unitId; return u ? S.room?.cup?.units?.find((x) => x.id === u) : null; }
 function canShoot() {
   if (S.screen !== 'game' || !S.room || S.room.phase !== 'playing' || !S.hole) return false;
   const p = me(), b = myBall();
-  if (!p || !p.ball || !b || p.ball.done || b.anim || S.shotPending) return false;
+  if (!p || !p.ball || !b || p.ball.done || p.ball.sitout || b.anim || S.shotPending) return false;
+  if (p.ball.shared && p.ball.turn !== p.id) return false;
+  if (p.ball.unitId && (p.ball.pending || myUnit()?.choosing)) return false;
   if (serverNow() < S.startAt - 100) return false;
   return true;
 }
@@ -455,7 +506,9 @@ function funny(kind, name) { return pick(FUNNY[kind]).replace('{n}', name); }
 
 function onShot(sh) {
   const p = player(sh.pid);
-  const ball = S.balls.get(sh.pid) || ensureBall(sh.pid);
+  const key = sh.ballId || sh.pid;
+  const ball = S.balls.get(key) || ensureBall(key);
+  if (sh.shared && S.room) { for (const q of S.room.players) if (q.ball?.id === key) q.ball.turn = sh.turn; }
   if (ball.anim) finishAnim(ball, true);
   ball.anim = { ...sh, evIdx: 0, start: { x: ball.x, y: ball.y } };
   ball.hidden = false; ball.scale = 1; ball.trail = [];
@@ -466,6 +519,7 @@ function onShot(sh) {
     if (S.shownHint < 2) { S.shownHint++; store.set('bb-hint', S.shownHint); }
     $('#hint').classList.add('hidden');
   }
+  if (sh.unitId && mine) S.waitTeam = true;
   // audio only for your own shot (others are quieter)
   if (mine || S.room.players.length <= 2) (sh.club === 'putter' ? sfx.putt() : sfx.swing(sh.power));
   if (sh.used && p) feed(`${p.name} used ${powerupName(sh.used)}!`);
@@ -477,11 +531,12 @@ function finishAnim(ball, interrupted = false) {
   if (!interrupted) while (a.evIdx < a.events.length) fireEvent(ball, a, a.events[a.evIdx++]);
   ball.anim = null; ball.z = 0;
   const mine = a.pid === S.me?.id;
+  const myB = ball === myBall();
   const p = player(a.pid), name = p?.name || 'Someone';
   const mode = S.room?.settings.mode;
   if (a.result === 'water' || a.result === 'oob') {
-    ball.hidden = true;
-    setTimeout(() => { ball.x = a.pos.x; ball.y = a.pos.y; ball.hidden = false; R.burst(ball.x, ball.y, 'poof'); if (mine) frameCamera(); }, 900);
+    ball.hidden = true; ball.hazardWait = true;
+    setTimeout(() => { ball.hazardWait = false; ball.x = a.pos.x; ball.y = a.pos.y; ball.hidden = false; R.burst(ball.x, ball.y, 'poof'); if (myB) frameCamera(); }, 900);
     if (mine) { toast(hazardText(a.result), 'bad'); sfx.aww(); }
     else feed(funny(a.result === 'water' ? 'water' : 'oob', name));
   } else {
@@ -509,7 +564,8 @@ function finishAnim(ball, interrupted = false) {
     R.floatText(ball.x, ball.y, txt, p?.avatar.color || '#fff', 22);
   }
   if (mode === 'longest' && a.yards !== undefined) R.floatText(ball.x, ball.y, a.foul ? 'FOUL!' : `${a.yards} yd`, a.foul ? '#ff4757' : (p?.avatar.color || '#fff'), 26);
-  if (mine) { S.clubManual = false; recommendClub(); frameCamera(); renderHud(); }
+  if (mine || myB) { S.clubManual = false; recommendClub(); frameCamera(); renderHud(); }
+  if (myB && !mine && a.shared && a.turn === S.me?.id && !a.done) { toast('🔁 Your shot! Partner set you up', 'info'); sfx.powerup(); }
 }
 function shotFeedback(a) {
   const surf = a.lie;
@@ -674,10 +730,21 @@ function selectClub(id) { S.club = id; S.clubManual = id !== S.recClub; sfx.clic
 function renderHud() {
   if (!S.hole || !S.room) return;
   const h = S.hole, mode = S.room.settings.mode;
+  $('#screen-game').classList.toggle('cup-on', !!S.room.cup);
+  renderCupBar();
+  const mb = myBall(), key = mb ? `${mb.id}:${mb.x}:${mb.y}` : null;
+  if (key !== S._lastBallKey) { const first = !S._lastBallKey; S._lastBallKey = key; if (!S.clubManual) recommendClub(); if (mb && !mb.anim && !first) frameCamera(); }
   $('#hp-num').textContent = h.drive || mode === 'ctp' ? `R${h.num}` : S.holeIdx + 1;
   $('#hp-num').style.fontSize = h.drive || mode === 'ctp' ? '15px' : '20px';
   $('#hp-name').textContent = h.drive ? 'Longest Drive' : mode === 'ctp' ? `Closest to the Pin` : h.name;
   $('#hp-meta').textContent = h.drive ? `Round ${h.num} of ${S.holeCount}` : mode === 'ctp' ? `Round ${h.num}/${S.holeCount} · ${Math.round(Math.hypot(h.pin.x - h.tee.x, h.pin.y - h.tee.y))} yd` : `Par ${h.par} · ${h.yards} yd · ${S.holeIdx + 1}/${S.holeCount}`;
+  const cr = S.room.cup?.round;
+  if (cr) {
+    const f = CUP_FORMATS[cr.format];
+    $('#hp-num').textContent = `R${cr.idx + 1}`; $('#hp-num').style.fontSize = '15px';
+    $('#hp-name').textContent = `${f.icon} ${f.name}`;
+    $('#hp-meta').textContent = (f.ctp || f.drive ? `Attempt ${S.holeIdx + 1}/${S.holeCount}` : `Hole ${S.holeIdx + 1}/${S.holeCount} · Par ${h.par} · ${h.yards} yd`) + ` · ${COURSES[cr.course]?.name || ''}`;
+  }
   const w = h.wind || { x: 0, y: 0 }, ws = Math.round(Math.hypot(w.x, w.y));
   $('#wind').classList.toggle('hidden', !!h.mini);
   $('#wind-arrow').style.transform = `rotate(${Math.atan2(w.y, w.x)}rad)`;
@@ -689,13 +756,13 @@ function renderHud() {
   if (p?.powerup) { pu.textContent = powerupName(p.powerup) + (S.armed ? ' ✓' : ''); pu.classList.toggle('armed', S.armed); }
   const spect = $('#spectate');
   const playing = S.room.players.filter((q) => q.connected && q.ball && !q.ball.done).length;
-  if (p?.ball?.done && S.room.phase === 'playing') { spect.textContent = playing ? `✅ Done! Watching ${playing} friend${playing > 1 ? 's' : ''}…` : '✅ Everyone is done!'; spect.classList.remove('hidden'); }
+  if (p?.ball?.done && !p.ball.sitout && S.room.phase === 'playing') { spect.textContent = playing ? `✅ Done! Watching ${playing} friend${playing > 1 ? 's' : ''}…` : '✅ Everyone is done!'; spect.classList.remove('hidden'); }
   else spect.classList.add('hidden');
 }
 function renderClubs() {
   const wrap = $('#clubs'); wrap.innerHTML = '';
   const p = me();
-  const show = p?.ball && !p.ball.done && S.room.phase === 'playing';
+  const show = p?.ball && !p.ball.done && !p.ball.sitout && !(p.ball.shared && p.ball.turn !== p.id) && !p.ball.pending && S.room.phase === 'playing';
   wrap.classList.toggle('hidden', !show);
   if (!show) return;
   const b = myBall();
@@ -711,6 +778,15 @@ function renderClubs() {
 function renderShotInfo() {
   const wrap = $('#shotinfo'); wrap.innerHTML = '';
   const p = me(), b = myBall();
+  if (S.room?.cup && p) {
+    let msg = null;
+    if (p.spectator) msg = '👀 Watching the Cup';
+    else if (p.ball?.sitout) msg = p.ball.out ? '🥊 Knocked out this hole — cheer on your team!' : '✅ Your match is decided — enjoy the show';
+    else if (p.ball?.shared && !p.ball.done && p.ball.turn !== p.id) msg = `🔁 ${player(p.ball.turn)?.name || 'Partner'}'s shot — your turn is next`;
+    else if (p.ball?.pending) { const mates = (myUnit()?.members || []).filter((x) => x !== p.id).map((x) => player(x)?.name).filter(Boolean); msg = myUnit()?.choosing ? '🎯 Pick your team’s shot!' : `⏳ Waiting for ${mates.join(' & ') || 'your teammate'} to hit`; }
+    if (msg) { const e = el('span', 'cup-msg', msg); wrap.appendChild(e); return; }
+    if (p.ball?.shared && !p.ball.done) wrap.appendChild(el('span', 'cup-msg mine', '🔁 Your shot!'));
+  }
   if (!p?.ball || !b || p.ball.done) return;
   const surf = surfaceAt(S.hole, b.x, b.y);
   const d = Math.round(Math.hypot(S.hole.pin.x - b.x, S.hole.pin.y - b.y));
@@ -731,6 +807,7 @@ function scoreText(p, mode) {
 }
 function renderBoard() {
   const st = S.room; if (!st) return;
+  if (st.cup) return renderCupBoard();
   const board = $('#board'); board.innerHTML = '';
   board.classList.toggle('collapsed', S.boardCollapsed);
   const head = el('div', 'board-head');
@@ -923,14 +1000,15 @@ socket.on('state', (st) => {
   const prev = S.room;
   S.room = st;
   // keep balls in sync with server state
-  if (S.hole && (st.phase === 'playing' || st.phase === 'holeEnd')) for (const p of st.players) if (p.ball) ensureBall(p.id, p.ball);
+  if (S.hole && (st.phase === 'playing' || st.phase === 'holeEnd')) for (const p of st.players) if (p.ball) ensureBall(p.ball.id || p.id, p.ball);
   if (S.screen === 'lobby') renderLobby();
   if (S.screen === 'game') {
     renderHud();
     const pu = me()?.powerup, had = prev?.players.find((p) => p.id === S.me?.id)?.powerup;
     if (pu && pu !== had) { toast(`You got a power-up: ${powerupName(pu)}!`, 'info', 3000); sfx.powerup(); }
   }
-  if (st.phase === 'lobby' && S.screen === 'game') { show('lobby'); renderLobby(); $('#final').classList.add('hidden'); }
+  if (st.phase === 'lobby' && S.screen === 'game') { show('lobby'); renderLobby(); $('#final').classList.add('hidden'); $('#cupov').classList.add('hidden'); }
+  if (st.cup && S.screen === 'game') { renderCupBar(); if (S.choose && !st.cup.units?.some((u) => u.id === S.choose.unitId && u.choosing)) hideChoose(); }
 });
 socket.on('game:start', () => { $('#final').classList.add('hidden'); closeChat(); });
 socket.on('hole:start', (h) => { show('game'); startHoleClient(h); });
@@ -940,11 +1018,24 @@ socket.on('mulligan', (m) => { const b = S.balls.get(m.pid); if (b) { b.anim = n
 socket.on('aim', (a) => { S.aims.set(a.pid, { ...a, at: performance.now() }); });
 socket.on('hole:end', (d) => {
   S.room.phase = 'holeEnd';
+  hideChoose();
+  if (d.cup) { setTimeout(() => showCupHoleEnd(d), 600); return; }
   setTimeout(() => { if (S.room?.phase === 'holeEnd' || S.room?.phase === 'finished') showHoleEnd(d); }, 600);
   if (d.last) return;
 });
-socket.on('game:end', (res) => { setTimeout(() => showFinal(res), 1200); });
-socket.on('lobby', () => { $('#final').classList.add('hidden'); show('lobby'); renderLobby(); });
+socket.on('game:end', (res) => { setTimeout(() => (res.cup ? showCupFinal(res) : showFinal(res)), res.cup ? 300 : 1200); });
+socket.on('cup:teams', (t) => { show('game'); S.hole = null; $('#screen-game').classList.add('nohole'); showReveal(t); });
+socket.on('cup:round', (r) => { show('game'); S.hole = null; $('#screen-game').classList.add('nohole'); renderCupBar(); showRoundIntro(r); });
+socket.on('cup:roundEnd', (r) => { $('#screen-game').classList.add('nohole'); showRoundEnd(r); });
+socket.on('cup:choose', (c) => { if (c.members.includes(S.me?.id)) { S.choose = c; renderChoose(); sfx.powerup(); } else { const n = c.members.map((x) => player(x)?.name).join(' & '); feed(`🎯 ${n} are picking their best shot…`); } });
+socket.on('cup:picked', (pk) => {
+  for (const pid of pk.members) { const b = S.balls.get(pid); if (b && !b.anim) { b.x = pk.pos.x; b.y = pk.pos.y; b.hidden = false; R.burst(b.x, b.y, 'poof'); } }
+  const who = player(pk.pid)?.name || 'a teammate';
+  if (pk.members.includes(S.me?.id)) { hideChoose(); toast(pk.auto ? `🎯 Auto-picked ${who}'s shot` : `🎯 Playing ${who}'s shot`, 'info'); S.clubManual = false; recommendClub(); frameCamera(); }
+  renderHud();
+});
+socket.on('cup:turn', (t) => { for (const q of S.room?.players || []) if (q.ball?.id === t.ballId) q.ball.turn = t.turn; if (t.turn === S.me?.id) { toast(t.reason === 'timeout' ? '⏱️ Partner ran out of time — your shot!' : '🔁 Your partner dropped — your shot!', 'info'); sfx.powerup(); } else if (t.from === S.me?.id) toast('⏱️ Too slow! Your partner takes this shot', 'bad'); renderHud(); });
+socket.on('lobby', () => { $('#final').classList.add('hidden'); $('#cupov').classList.add('hidden'); S.hole = null; show('lobby'); renderLobby(); });
 socket.on('chat', (m) => {
   S.chat.push(m); if (S.chat.length > 60) S.chat.shift();
   const list = $('#chat-list'); list.appendChild(chatEl(m)); list.scrollTop = list.scrollHeight;
@@ -968,10 +1059,14 @@ function loop(now) {
     cameraTick();
     const holeT = (sNow - S.holeStart) / 1000;
     const balls = [];
-    for (const [pid, b] of S.balls) {
-      const p = player(pid); if (!p) continue;
-      const mine = pid === S.me?.id;
-      balls.push({ id: pid, x: b.x, y: b.y, z: b.z || 0, color: p.avatar.color, name: p.name, me: mine, trail: b.trail, hidden: b.hidden, scale: b.scale, ready: mine && canShoot() && !S.drag, alpha: p.connected ? undefined : 0.4, noTag: b.hidden });
+    const cupOn = !!S.room?.cup;
+    for (const [key, b] of S.balls) {
+      const owners = ballOwners(key); if (!owners.length) continue;
+      const p = owners[0];
+      const mine = owners.some((o) => o.id === S.me?.id);
+      const color = cupOn && p.team ? TEAMS[p.team].color : p.avatar.color;
+      const name = owners.length > 1 ? owners.map((o) => o.name).join(' & ') : p.name;
+      balls.push({ id: key, pids: owners.map((o) => o.id), x: b.x, y: b.y, z: b.z || 0, color, name, me: mine, trail: b.trail, hidden: b.hidden, scale: b.scale, ready: mine && canShoot() && !S.drag, alpha: owners.some((o) => o.connected) ? undefined : 0.4, noTag: b.hidden });
     }
     balls.sort((a, b) => (a.me ? 1 : 0) - (b.me ? 1 : 0));
     let aim = null, drag = null;
@@ -991,12 +1086,15 @@ function loop(now) {
     const ghostAims = [];
     for (const [pid, a] of S.aims) {
       if (!a.on || now - a.at > 1500 || a.power < 0.05) continue;
-      const b = S.balls.get(pid), p = player(pid);
+      const p = player(pid), b = p && S.balls.get(ballKey(p));
       if (!b || !p || b.anim || !CLUBS[a.club]) continue;
-      ghostAims.push(aimGuide(b, a.club, a.angle, a.power, p.avatar.color, p.ball?.strokes === 0));
+      ghostAims.push(aimGuide(b, a.club, a.angle, a.power, S.room?.cup && p.team ? TEAMS[p.team].color : p.avatar.color, p.ball?.strokes === 0));
     }
     S.emotes = S.emotes.filter((e) => now - e.at < 2700);
-    R.draw({ time: holeT, dt, balls, aim, ghostAims, drag, emotes: S.emotes });
+    let markers = null;
+    if (S.choose) markers = S.choose.options.map((o) => ({ x: o.x, y: o.y, best: o.pid === S.choose.best, color: me()?.team ? TEAMS[me().team].color : '#fff', label: `${player(o.pid)?.name || '?'}${o.hazard ? ' ✗' : ` · ${o.dist < 10 ? Math.round(o.dist * 3) + 'ft' : Math.round(o.dist) + 'y'}`}` }));
+    R.draw({ time: holeT, dt, balls, aim, ghostAims, drag, emotes: S.emotes, markers });
+    if (S.choose) { const left = Math.max(0, Math.ceil((S.choose.deadline - serverNow()) / 1000)); const c = $('#choose-count'); if (c) c.textContent = `${left}s`; }
     // power meter
     const pw = $('#power');
     if (S.drag?.moved) {
@@ -1026,10 +1124,356 @@ function aimGuide(b, clubId, angle, power, color, isTee) {
 }
 
 // =====================================================================
+// THE BIRDIE CUP — team UI
+// =====================================================================
+const fmtPts = (n) => { const w = Math.floor(n), h = n - w >= 0.5; return w === 0 && h ? '½' : `${w}${h ? '½' : ''}`; };
+const short = (n = '') => (n.length > 9 ? n.slice(0, 8) + '…' : n);
+function teamNames(ids, team) {
+  const names = ids.map((id) => esc(short(player(id)?.name || '?'))).join(' & ');
+  return `<span class="tn t${team}">${names}</span>`;
+}
+function myMatch() {
+  const r = S.room?.cup?.round; if (!r) return null;
+  return r.matches.find((m) => m.red.includes(S.me?.id) || m.blue.includes(S.me?.id)) || null;
+}
+function avatarRow(ids, size = 34) {
+  const w = el('div', 'av-row');
+  for (const id of ids) { const p = player(id); if (p) w.appendChild(avatarCanvas(p.avatar, size)); }
+  return w;
+}
+
+// ----- lobby -----
+function renderCupLobby(st, host) {
+  const set = st.settings, on = set.mode === 'cup';
+  $('#cup-opts').classList.toggle('hidden', !on);
+  $('#cup-teams').classList.toggle('hidden', !on);
+  if (!on) return;
+  const wrap = $('#cup-presets'); wrap.innerHTML = '';
+  for (const p of Object.values(CUP_PRESETS)) {
+    const b = el('button', 'mode' + ((set.cupFormat || 'full') === p.id ? ' sel' : ''));
+    b.append(el('b', '', p.name), el('small', '', p.blurb));
+    b.onclick = () => { if (!host) return; sfx.click(); emit('room:settings', { ...set, cupFormat: p.id }); };
+    wrap.appendChild(b);
+  }
+  const prev = $('#cup-preview'); prev.innerHTML = '';
+  const preset = CUP_PRESETS[set.cupFormat || 'full'];
+  const list = preset.random ? ['?', '?', '?', '?', '?', 'singles'] : preset.formats;
+  list.forEach((f, i) => {
+    const c = el('div', 'fchip');
+    const F = CUP_FORMATS[f];
+    c.append(el('span', 'fn', `R${i + 1}`), el('span', '', F ? `${F.icon} ${F.name}` : '🎲 Mystery'));
+    prev.appendChild(c);
+  });
+  prev.appendChild(el('div', 'fnote', `Ties go to a ⚡ sudden-death playoff · ${set.holes} hole${set.holes > 1 ? 's' : ''} per round · CTP & Long Drive use ${set.holes} attempt${set.holes > 1 ? 's' : ''}`));
+  // team boards: last Cup's teams, or mystery slots
+  const tw = $('#cup-teams'); tw.innerHTML = '';
+  const last = st.lastTeams;
+  const n = st.players.filter((p) => p.connected).length;
+  const per = Math.max(1, Math.ceil(n / 2));
+  for (const t of ['R', 'B']) {
+    const col = el('div', `tcol t${t}`);
+    col.appendChild(el('div', 'th', `${TEAMS[t].emoji} ${TEAMS[t].name}`));
+    if (last && last[t].every((id) => player(id))) {
+      for (const id of last[t]) { const r = el('div', 'tslot filled'); r.append(avatarCanvas(player(id).avatar, 28), el('span', '', player(id).name)); col.appendChild(r); }
+    } else for (let i = 0; i < per; i++) col.appendChild(el('div', 'tslot', '?'));
+    tw.appendChild(col);
+  }
+  tw.appendChild(el('div', 'tnote', last ? 'Last Cup’s teams — they get redrawn at random when the host presses START CUP' : '🎲 Teams are drawn at random when the host presses START CUP — no picking sides!'));
+}
+
+// ----- persistent scoreboard -----
+function renderCupBar() {
+  const bar = $('#cupbar');
+  const c = S.room?.cup;
+  bar.classList.toggle('hidden', !c || S.screen !== 'game');
+  if (!c) return;
+  bar.innerHTML = '';
+  const team = (t) => { const d = el('div', `cb-team t${t}`); d.append(el('b', '', TEAMS[t].short), el('span', 'cb-pts', fmtPts(c.points[t]))); return d; };
+  const mid = el('div', 'cb-mid');
+  mid.appendChild(el('div', 'cb-title', c.playoff && c.round?.format === 'playoff' ? '⚡ SUDDEN DEATH' : `🏆 ${c.name.toUpperCase()}`));
+  const chips = el('div', 'cb-rounds');
+  c.rounds.forEach((r) => {
+    const F = CUP_FORMATS[r.format];
+    const ch = el('span', `rchip ${r.status}` + (r.result ? (r.result.R > r.result.B ? ' wR' : r.result.B > r.result.R ? ' wB' : ' wH') : ''), F.icon);
+    ch.title = `${F.name}${r.result ? ` — ${fmtPts(r.result.R)}–${fmtPts(r.result.B)}` : ''}`;
+    chips.appendChild(ch);
+  });
+  mid.appendChild(chips);
+  const done = c.rounds.filter((r) => r.status === 'done').length;
+  mid.appendChild(el('div', 'cb-sub', `${done} done · ${c.rounds.length - done} to go`));
+  bar.append(team('R'), mid, team('B'));
+}
+function renderCupBoard() {
+  const board = $('#board'); board.innerHTML = '';
+  const c = S.room.cup, r = c?.round;
+  board.classList.toggle('collapsed', S.boardCollapsed);
+  const head = el('div', 'board-head');
+  head.append(el('span', '', r ? `${CUP_FORMATS[r.format].icon} MATCHES` : 'MATCHES'), el('span', '', S.boardCollapsed ? '▼' : '▲'));
+  head.onclick = () => { S.boardCollapsed = !S.boardCollapsed; renderBoard(); };
+  board.appendChild(head);
+  if (!r) return;
+  const live = (ids) => ids.map((id) => {
+    const p = player(id); const b = p?.ball;
+    if (!b || b.sitout) return '';
+    return b.done ? (b.dnf ? '😬' : '✅') : `${b.strokes}`;
+  }).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i || v !== a[0]).join('/');
+  for (const m of r.matches) {
+    const mine = m.red.includes(S.me?.id) || m.blue.includes(S.me?.id);
+    const row = el('div', 'mrow' + (mine ? ' me' : '') + (m.decided ? ' done' : ''));
+    const top = el('div', 'mnames');
+    top.innerHTML = `${teamNames(m.red, 'R')}<i>v</i>${teamNames(m.blue, 'B')}`;
+    const lead = m.decided ? m.result : m.up > 0 ? 'R' : m.up < 0 ? 'B' : 'H';
+    const stt = el('div', `mstat l${lead}`, m.status || 'Not started');
+    row.append(top, stt);
+    if (!m.decided && S.room.phase === 'playing') row.appendChild(el('div', 'mlive', `on hole: 🔴 ${live(m.red) || '–'}  🔵 ${live(m.blue) || '–'}`));
+    if (mine || !S.boardCollapsed) board.appendChild(row);
+  }
+}
+
+// ----- scramble picker -----
+function renderChoose() {
+  const c = S.choose; const box = $('#choose');
+  if (!c) { box.classList.add('hidden'); return; }
+  box.innerHTML = '';
+  const h = el('div', 'ch-head'); h.append(el('b', '', '🎯 Pick your team’s shot'), el('span', 'ch-count', ''));
+  h.lastChild.id = 'choose-count';
+  box.appendChild(h);
+  for (const o of c.options) {
+    const p = player(o.pid);
+    const b = el('button', 'ch-opt' + (o.pid === c.best ? ' best' : ''));
+    const d = o.hazard ? 'Penalty — replay' : o.dist < 10 ? `${Math.round(o.dist * 3)} ft from pin` : `${Math.round(o.dist)} yd from pin`;
+    b.append(p ? avatarCanvas(p.avatar, 30) : el('span'), el('span', 'ch-name', p?.name || '?'), el('span', 'ch-d', `${d} · ${SURF[o.lie]?.name || ''}`), el('span', 'ch-star', o.pid === c.best ? '⭐ best' : ''));
+    b.onclick = async () => { const r = await emit('cup:pick', o.pid); if (!r.ok) toast(r.error, 'info'); };
+    box.appendChild(b);
+  }
+  box.appendChild(el('div', 'ch-note', 'Any teammate can choose — the ⭐ shot is picked automatically when time runs out.'));
+  box.classList.remove('hidden');
+  R.fitHole();
+}
+function hideChoose() { S.choose = null; $('#choose').classList.add('hidden'); if (S.screen === 'game' && S.hole) frameCamera(); }
+
+// ----- overlays -----
+function cupOverlay(cls) {
+  const ov = $('#cupov'); ov.className = `overlay cupov ${cls}`; ov.innerHTML = '';
+  $('#holeend').classList.add('hidden');
+  return ov;
+}
+function hideCupOverlay() { $('#cupov').classList.add('hidden'); }
+
+function showReveal(t) {
+  closeChat();
+  const ov = cupOverlay('reveal');
+  const total = Math.max(3000, t.revealMs || 10000);
+  ov.innerHTML = `<div class="rv"><div class="rv-kicker">WELCOME TO</div><div class="rv-title">${esc(CUP_NAME)}</div><div class="rv-sub" id="rv-sub">Drawing the teams…</div>
+    <div class="rv-stage"><div class="rv-col tR"><div class="rv-h">${TEAMS.R.emoji} TEAM RED</div><div class="rv-slots" id="rv-R"></div></div>
+    <div class="rv-pool" id="rv-pool"></div>
+    <div class="rv-col tB"><div class="rv-h">${TEAMS.B.emoji} TEAM BLUE</div><div class="rv-slots" id="rv-B"></div></div></div>
+    <div class="rv-count" id="rv-count"></div></div>`;
+  const pool = $('#rv-pool');
+  const order = [];
+  for (let i = 0; i < t.teams.R.length; i++) { order.push(['R', t.teams.R[i]]); order.push(['B', t.teams.B[i]]); }
+  const cards = new Map();
+  for (const [, id] of [...order].sort(() => Math.random() - 0.5)) {
+    const p = player(id); if (!p) continue;
+    const c = el('div', 'rv-card shuffle' + (id === S.me?.id ? ' me' : ''));
+    c.append(avatarCanvas(p.avatar, 40), el('span', '', p.name));
+    c.style.animationDelay = `${Math.random() * 0.3}s`;
+    pool.appendChild(c); cards.set(id, c);
+  }
+  sfx.whoosh();
+  const shuffleMs = Math.min(1600, total * 0.15), countMs = Math.min(3400, total * 0.33);
+  const step = Math.max(120, Math.min(650, (total - shuffleMs - countMs - 400) / Math.max(1, order.length)));
+  order.forEach(([team, id], i) => setTimeout(() => {
+    const c = cards.get(id); if (!c) return;
+    const from = c.getBoundingClientRect();
+    c.classList.remove('shuffle'); c.classList.add('land', `t${team}`);
+    $(`#rv-${team}`).appendChild(c);
+    const to = c.getBoundingClientRect();
+    c.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(1.2)` }, { transform: 'none' }], { duration: Math.min(500, step * 0.9), easing: 'cubic-bezier(.2,1.3,.4,1)' });
+    sfx.pop();
+    if (id === S.me?.id) { $('#rv-sub').textContent = `You're on ${TEAMS[team].name}! ${TEAMS[team].emoji}`; $('#rv-sub').className = `rv-sub t${team}`; }
+  }, shuffleMs + i * step));
+  const countStart = shuffleMs + order.length * step + 300;
+  ['3', '2', '1', 'TEE OFF!'].forEach((txt, i) => setTimeout(() => {
+    const n = $('#rv-count'); if (!n) return;
+    n.textContent = txt; n.style.animation = 'none'; void n.offsetWidth; n.style.animation = '';
+    i < 3 ? sfx.tick() : sfx.cheer();
+  }, countStart + i * Math.max(200, (countMs - 300) / 4)));
+}
+
+function showRoundIntro(r) {
+  hideChoose();
+  const rd = r.round, F = CUP_FORMATS[rd.format];
+  const c = S.room?.cup;
+  const total = c?.rounds?.length || rd.idx + 1;
+  const ov = cupOverlay('rintro');
+  const card = el('div', 'ri');
+  card.innerHTML = `<div class="ri-round">${F.playoff ? 'THE CUP IS TIED' : `ROUND ${rd.idx + 1} OF ${total}`}</div>
+    <div class="ri-icon">${F.icon}</div><div class="ri-name">${esc(F.name)}</div><div class="ri-sub">${esc(F.sub)}</div>
+    <p class="ri-rules">${esc(F.rules)}</p>
+    <div class="ri-meta"><span>${COURSES[rd.course]?.emoji || ''} ${esc(COURSES[rd.course]?.name || '')}</span><span>${F.playoff ? 'Until someone wins a hole' : F.knockout ? 'Until one team is out' : `${rd.holeCount} ${F.ctp || F.drive ? 'attempt' : 'hole'}${rd.holeCount > 1 ? 's' : ''}`}</span><span>${rd.matches.length} match${rd.matches.length > 1 ? 'es' : ''} · ${rd.matches.length} pt${rd.matches.length > 1 ? 's' : ''}</span></div>`;
+  const list = el('div', 'ri-matches');
+  for (const m of rd.matches) {
+    const mine = m.red.includes(S.me?.id) || m.blue.includes(S.me?.id);
+    const row = el('div', 'ri-m' + (mine ? ' me' : ''));
+    const l = el('div', 'ri-side tR'); l.append(avatarRow(m.red, 30)); l.insertAdjacentHTML('beforeend', teamNames(m.red, 'R'));
+    const rr = el('div', 'ri-side tB'); rr.append(avatarRow(m.blue, 30)); rr.insertAdjacentHTML('beforeend', teamNames(m.blue, 'B'));
+    row.append(l, el('div', 'ri-vs', mine ? 'YOUR MATCH' : 'VS'), rr);
+    list.appendChild(row);
+  }
+  card.appendChild(list);
+  if (r.gifts?.length && r.trail) {
+    const mine = r.gifts.find((g) => g.pid === S.me?.id);
+    card.appendChild(el('div', 'ri-gift', `⚡ ${TEAMS[r.trail].name} is behind — everyone on the team gets a power-up!${mine ? ` You got ${powerupName(mine.type)}.` : ''}`));
+  }
+  const bar = el('div', 'next-bar'); const fill = el('div'); bar.append(fill); card.appendChild(bar);
+  ov.appendChild(card); ov.classList.remove('hidden');
+  const dur = Math.max(800, r.introMs || 7000);
+  fill.style.transition = `width ${dur}ms linear`;
+  requestAnimationFrame(() => requestAnimationFrame(() => (fill.style.width = '0%')));
+  clearTimeout(S.cupOvT); S.cupOvT = setTimeout(hideCupOverlay, dur + 200);
+  F.playoff ? sfx.fanfare() : sfx.whoosh();
+}
+
+function showCupHoleEnd(d) {
+  const ov = $('#holeend'); ov.innerHTML = '';
+  const c = S.room?.cup, rd = c?.round, F = rd && CUP_FORMATS[rd.format];
+  const card = el('div', 'ov-card');
+  card.append(el('div', 'ov-title', `${F?.icon || ''} ${F?.ctp || F?.drive ? 'Attempt' : 'Hole'} ${d.holeIdx + 1} result`));
+  card.append(el('div', 'ov-sub', d.last ? 'Round complete — tallying points…' : 'Next hole coming up'));
+  const fmt = (v) => (v === null || v === undefined ? '—' : F?.ctp ? (v < 10 ? `${Math.round(v * 3)} ft` : `${v} yd`) : F?.drive ? `${v} yd` : v);
+  for (const r of d.results) {
+    const m = d.matches.find((x) => x.id === r.id); if (!m) continue;
+    const mine = m.red.includes(S.me?.id) || m.blue.includes(S.me?.id);
+    const row = el('div', 'hm' + (mine ? ' me' : ''));
+    if (r.skipped) { row.innerHTML = `${teamNames(m.red, 'R')} <i>v</i> ${teamNames(m.blue, 'B')}<div class="hm-st">${esc(m.status)}</div>`; card.appendChild(row); continue; }
+    const wTxt = r.w === 'H' ? 'Halved' : `${TEAMS[r.w].short} wins the ${F?.ctp || F?.drive ? 'attempt' : 'hole'}`;
+    const score = F?.knockout ? `${r.r} left · ${r.b} left` : `${fmt(r.r)} — ${fmt(r.b)}`;
+    row.innerHTML = `<div class="hm-n">${teamNames(m.red, 'R')} <i>v</i> ${teamNames(m.blue, 'B')}</div>
+      <div class="hm-line"><span class="hm-sc">${esc(String(score))}</span><span class="hm-w w${r.w}">${wTxt}</span></div>
+      ${r.extra?.out?.length ? `<div class="hm-ko">🥊 Knocked out: ${r.extra.out.map((x) => esc(player(x)?.name || '?')).join(', ')}</div>` : ''}
+      <div class="hm-st">${esc(r.status)}</div>`;
+    card.appendChild(row);
+    if (mine && r.w !== 'H') { const myT = m.red.includes(S.me?.id) ? 'R' : 'B'; r.w === myT ? sfx.cheer() : sfx.aww(); }
+  }
+  const bar = el('div', 'next-bar'); const fill = el('div'); bar.append(fill); card.append(bar);
+  ov.append(card); ov.classList.remove('hidden');
+  const dur = Math.max(800, d.next - serverNow());
+  fill.style.transition = `width ${dur}ms linear`;
+  requestAnimationFrame(() => requestAnimationFrame(() => (fill.style.width = '0%')));
+}
+
+function showRoundEnd(r) {
+  $('#holeend').classList.add('hidden'); hideChoose();
+  const rd = r.round, F = CUP_FORMATS[rd.format];
+  const ov = cupOverlay('rend');
+  const card = el('div', 'ri');
+  card.innerHTML = `<div class="ri-round">${F.playoff ? 'PLAYOFF' : `ROUND ${rd.idx + 1} COMPLETE`}</div><div class="ri-name">${F.icon} ${esc(F.name)}</div>`;
+  const list = el('div', 'ri-matches');
+  for (const m of rd.matches) {
+    const mine = m.red.includes(S.me?.id) || m.blue.includes(S.me?.id);
+    const row = el('div', 'ri-m res' + (mine ? ' me' : '') + ` w${m.result}`);
+    row.innerHTML = `<div class="ri-side tR">${teamNames(m.red, 'R')}</div><div class="ri-vs w${m.result}">${esc(m.status)}</div><div class="ri-side tB">${teamNames(m.blue, 'B')}</div>`;
+    list.appendChild(row);
+  }
+  card.appendChild(list);
+  const g = r.gained;
+  if (!F.playoff) card.appendChild(el('div', 'rg', `+${fmtPts(g.R)} RED   ·   +${fmtPts(g.B)} BLUE`));
+  const big = el('div', 'bigscore');
+  big.innerHTML = `<span class="tR">${fmtPts(r.points.R)}</span><small>${r.last ? 'FINAL' : 'CUP SCORE'}</small><span class="tB">${fmtPts(r.points.B)}</span>`;
+  card.appendChild(big);
+  const c = S.room?.cup;
+  const next = c?.rounds?.[rd.idx + 1];
+  if (next && !r.last) card.appendChild(el('div', 'ri-next', `Next up: ${CUP_FORMATS[next.format].icon} ${CUP_FORMATS[next.format].name}`));
+  const bar = el('div', 'next-bar'); const fill = el('div'); bar.append(fill); card.appendChild(bar);
+  ov.appendChild(card); ov.classList.remove('hidden');
+  const dur = Math.max(800, r.next - serverNow());
+  fill.style.transition = `width ${dur}ms linear`;
+  requestAnimationFrame(() => requestAnimationFrame(() => (fill.style.width = '0%')));
+  const myT = me()?.team;
+  if (myT && g[myT] > g[myT === 'R' ? 'B' : 'R']) { sfx.cheer(); teamConfetti(myT, 1500); }
+  else if (myT && g[myT] < g[myT === 'R' ? 'B' : 'R']) sfx.aww();
+  clearTimeout(S.cupOvT); S.cupOvT = setTimeout(hideCupOverlay, dur + 300);
+}
+
+function teamConfetti(team, ms) {
+  const cols = team === 'R' ? ['#ff4757', '#ff9f9f', '#ffffff', '#ffd32a'] : team === 'B' ? ['#1e90ff', '#9fd0ff', '#ffffff', '#ffd32a'] : ['#ff4757', '#1e90ff', '#ffd32a', '#ffffff'];
+  const layer = el('div', 'confetti-layer'); document.body.appendChild(layer);
+  const end = performance.now() + ms;
+  const iv = setInterval(() => {
+    if (performance.now() > end) { clearInterval(iv); setTimeout(() => layer.remove(), 3500); return; }
+    for (let i = 0; i < 4; i++) {
+      const p = el('i'); p.style.left = `${Math.random() * 100}vw`; p.style.background = cols[Math.floor(Math.random() * cols.length)];
+      p.style.animationDuration = `${2 + Math.random() * 1.5}s`; p.style.transform = `rotate(${Math.random() * 360}deg)`;
+      layer.appendChild(p); setTimeout(() => p.remove(), 3600);
+    }
+  }, 60);
+}
+
+function showCupFinal(res) {
+  hideCupOverlay(); hideChoose(); $('#holeend').classList.add('hidden');
+  S.final = res;
+  const W = res.winner;
+  const ov = $('#final'); ov.innerHTML = '';
+  ov.className = `overlay cupfinal w${W}`;
+  const card = el('div', 'ov-card cup-final');
+  const myT = me()?.team;
+  card.innerHTML = `<div class="trophy">🏆</div><div class="cf-kicker">${esc(res.name)}${res.playoff ? ' · decided in a playoff' : ''}</div>
+    <div class="cf-title">${W === 'H' ? '🤝 The Cup is shared!' : `${TEAMS[W].emoji} ${TEAMS[W].name.toUpperCase()} WINS!`}</div>
+    ${myT && W !== 'H' ? `<div class="cf-you">${myT === W ? 'Champions! 🎉 Your team lifts the Cup.' : 'So close — revenge next time! 💪'}</div>` : ''}
+    <div class="bigscore"><span class="tR">${fmtPts(res.points.R)}</span><small>FINAL</small><span class="tB">${fmtPts(res.points.B)}</span></div>`;
+  const rosters = el('div', 'rosters');
+  for (const t of ['R', 'B']) {
+    const col = el('div', `roster t${t}`);
+    col.appendChild(el('div', 'rh', `${TEAMS[t].emoji} ${TEAMS[t].name}`));
+    for (const p of res.players.filter((x) => x.team === t).sort((a, b) => b.points - a.points)) {
+      const r = el('div', 'rp' + (res.mvp?.id === p.id ? ' mvp' : '') + (p.id === S.me?.id ? ' me' : ''));
+      r.append(avatarCanvas(res.mvp?.id === p.id ? { ...p.avatar, hat: 'crown' } : p.avatar, 32));
+      const info = el('div', 'rpi'); info.append(el('b', '', p.name + (res.mvp?.id === p.id ? ' 🌟 MVP' : '')), el('small', '', `${p.won}-${p.lost}-${p.halved} (W-L-H) · ${fmtPts(p.points)} pt${p.points === 1 ? '' : 's'} · ${p.birdies + p.eagles + p.aces} birdie+${p.drive ? ` · ${p.drive}yd drive` : ''}`));
+      r.append(info); col.appendChild(r);
+    }
+    rosters.appendChild(col);
+  }
+  card.appendChild(rosters);
+  const rounds = el('div', 'cf-rounds');
+  for (const r of res.rounds) {
+    const F = CUP_FORMATS[r.format];
+    const d = el('div', 'cf-r' + (r.result ? (r.result.R > r.result.B ? ' wR' : r.result.B > r.result.R ? ' wB' : ' wH') : ''));
+    d.append(el('span', '', `${F.icon} ${F.name}`), el('b', '', r.result ? (F.playoff ? (r.result.R > r.result.B ? 'RED' : r.result.B > r.result.R ? 'BLUE' : 'Halved') : `${fmtPts(r.result.R)}–${fmtPts(r.result.B)}`) : '—'));
+    rounds.appendChild(d);
+  }
+  card.appendChild(rounds);
+  if (res.awards.length) {
+    const aw = el('div', 'awards');
+    for (const a of res.awards) { const d = el('div', 'award'); d.append(el('b', '', `${a.icon} ${a.title}`), document.createTextNode(a.text)); aw.append(d); }
+    card.append(aw);
+  }
+  const btns = el('div', 'ov-btns');
+  if (isHost()) { const again = el('button', 'btn btn-primary', '🔁 New Cup (redraw teams)'); again.onclick = () => emit('game:lobby'); btns.append(again); }
+  else btns.append(el('div', 'wait-host', 'Host can start a new Cup…'));
+  const leave = el('button', 'btn btn-ghost', 'Leave'); leave.onclick = leaveRoom; btns.append(leave);
+  card.append(btns);
+  ov.append(card); ov.classList.remove('hidden');
+  teamConfetti(W, 4500); sfx.fanfare();
+  const hist = store.get('bb-history', []);
+  hist.unshift({ at: res.at, mode: 'cup', course: res.settings.course === 'rotate' ? 'tropical' : res.settings.course, place: myT ? (W === 'H' ? 'Tie' : W === myT ? 'Won' : 'Lost') : '-', of: '', winner: W === 'H' ? 'Shared' : TEAMS[W].name });
+  store.set('bb-history', hist.slice(0, 25));
+}
+
+function resumeCupOverlay() {
+  const c = S.room?.cup; if (!c) return;
+  if (c.sub === 'reveal') showReveal({ teams: c.teams, revealMs: 3000 });
+  else if (c.sub === 'roundIntro' && c.round) showRoundIntro({ round: c.round, introMs: 3000, points: c.points });
+  else if (c.sub === 'roundEnd' && c.round) showRoundEnd({ round: c.round, points: c.points, gained: c.round.result || { R: 0, B: 0 }, next: serverNow() + 3000 });
+  renderCupBar();
+}
+
+// =====================================================================
 // BOOT
 // =====================================================================
 async function boot() {
   initHome(); initLobby(); initSocial();
+  if (location.search.includes('bbdebug')) window.__bb = { S, canShoot, me, myBall, R, emit }; // used by automated browser tests
   const m = location.pathname.match(/^\/(?:r|join)\/([A-Za-z0-9]{5})/) || location.search.match(/[?&]room=([A-Za-z0-9]{5})/);
   if (m) {
     S.invite = m[1].toUpperCase();

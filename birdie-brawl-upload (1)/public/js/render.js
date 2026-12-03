@@ -177,6 +177,7 @@ export class Renderer {
     this.drawMovers(t);
     for (const b of balls) if (b.z >= 3) this.drawBall(b, t);
     this.drawFlag(t);
+    if (frame.markers) this.drawChoiceMarkers(frame.markers, t);
     if (frame.ghostAims) for (const a of frame.ghostAims) this.drawAim(a, t, true);
     if (frame.aim) this.drawAim(frame.aim, t, false);
     this.drawParticles(frame.dt || 0.016);
@@ -743,11 +744,32 @@ export class Renderer {
     void t;
   }
 
+  // scramble: highlight each candidate shot on the course
+  drawChoiceMarkers(ms, t) {
+    const { ctx } = this;
+    const s = this.cam.s;
+    for (const m of ms) {
+      const pulse = 1 + 0.15 * Math.sin(t * 5);
+      ctx.strokeStyle = m.best ? '#ffd32a' : '#fff';
+      ctx.lineWidth = (m.best ? 4 : 2.5) / s;
+      ctx.beginPath(); ctx.arc(m.x, m.y, (16 * pulse) / s, 0, TAU); ctx.stroke();
+      ctx.fillStyle = hexA(m.color || '#ffffff', 0.25);
+      ctx.beginPath(); ctx.arc(m.x, m.y, (16 * pulse) / s, 0, TAU); ctx.fill();
+      ctx.save(); ctx.translate(m.x, m.y - 24 / s); ctx.scale(1 / s, 1 / s);
+      ctx.font = '800 13px Fredoka, system-ui, sans-serif'; ctx.textAlign = 'center';
+      const w = ctx.measureText(m.label).width + 14;
+      ctx.fillStyle = m.best ? '#ffd32a' : 'rgba(12,24,44,0.9)';
+      ctx.beginPath(); ctx.roundRect(-w / 2, -16, w, 20, 10); ctx.fill();
+      ctx.fillStyle = m.best ? '#3b2a00' : '#fff'; ctx.fillText(m.label, 0, -1);
+      ctx.restore();
+    }
+  }
+
   drawEmotes(emotes, balls) {
     const { ctx } = this;
     const now = performance.now();
     for (const e of emotes) {
-      const b = balls.find((x) => x.id === e.pid);
+      const b = balls.find((x) => x.id === e.pid || x.pids?.includes(e.pid));
       if (!b) continue;
       const age = (now - e.at) / 1000;
       if (age > 2.6) continue;

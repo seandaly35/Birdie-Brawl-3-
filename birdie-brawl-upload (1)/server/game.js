@@ -3,6 +3,8 @@ import crypto from 'node:crypto';
 import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF } from '../shared/physics.js';
 import { getHole, getCTPHole, getDriveHole, COURSES, MODES, FULL_COURSES } from '../shared/courses.js';
 import { records } from './records.js';
+import { Cup } from './cup.js';
+import { CUP_PRESETS, CUP_FORMATS } from '../shared/cup.js';
 
 export const MAX_PLAYERS = 8;
 // BB_FAST=1 shrinks every wait so automated tests can play whole matches quickly
@@ -67,7 +69,10 @@ export class Room {
   // ---------- utilities ----------
   emit(ev, data) { this.io.to(this.code).emit(ev, data); }
   later(fn, ms) {
-    const t = setTimeout(() => { this.timers.delete(t); fn(); }, ms);
+    const t = setTimeout(() => {
+      this.timers.delete(t);
+      try { fn(); } catch (e) { console.error(`[room ${this.code}] timer error`, e); }
+    }, ms);
     this.timers.add(t);
     return t;
   }
@@ -80,8 +85,11 @@ export class Room {
     return {
       id: p.id, name: p.name, avatar: p.avatar, connected: p.connected, host: p.id === this.hostId,
       total: p.total, points: p.points, scores: p.scores, holeData: p.holeData, best: p.best,
-      powerup: p.powerup, late: p.late,
-      ball: p.ball ? { x: p.ball.x, y: p.ball.y, strokes: p.ball.strokes, done: p.ball.done, dnf: p.ball.dnf, busyUntil: p.ball.busyUntil, lie: p.ball.lie, magnet: p.ball.magnet } : null,
+      powerup: p.powerup, late: p.late, team: p.team || null, spectator: !!p.spectator,
+      ball: p.ball ? {
+        id: p.ball.id || p.id, x: p.ball.x, y: p.ball.y, strokes: p.ball.strokes, done: p.ball.done, dnf: p.ball.dnf, busyUntil: p.ball.busyUntil, lie: p.ball.lie, magnet: p.ball.magnet,
+        shared: !!p.ball.shared, members: p.ball.members, turn: p.ball.turn, unitId: p.ball.unitId, pending: !!p.ball.pending, sitout: !!p.ball.sitout, out: !!p.ball.out, result: p.ball.result,
+      } : null,
     };
   }
   state() {
@@ -91,6 +99,8 @@ export class Room {
       pars: this.holes.map((h) => h.par), holeNames: this.holes.map((h) => h.name),
       players: this.playersList().map((p) => this.publicPlayer(p)),
       standings: this.standings(),
+      cup: this.cup ? this.cup.publicState() : null,
+      lastTeams: this.lastTeams || null,
     };
   }
   broadcastState() {
@@ -114,6 +124,7 @@ export class Room {
         existing.lastSeen = now();
         if (name) existing.name = clean(name, 16) || existing.name;
         if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = existing.id;
+        this.cup?.onReconnect(existing);
         this.broadcastState();
         return { player: existing, rejoined: true };
       }
@@ -133,7 +144,9 @@ export class Room {
       total: 0, points: 0, scores: [], holeData: [], best: 0, powerup: null, ball: null, late: false,
       chatTimes: [], prev: null,
     };
-    if (this.phase === 'playing' || this.phase === 'holeEnd') {
+    if (this.cup && this.phase !== 'lobby' && this.phase !== 'finished') {
+      p.spectator = true; p.late = true; // teams are locked once the Cup starts
+    } else if (this.phase === 'playing' || this.phase === 'holeEnd') {
       // late joiner: missed holes count as a pickup (or zero points)
       p.late = true;
       for (let i = 0; i < this.holeIdx; i++) this.applyMissedHole(p, i);
@@ -143,7 +156,7 @@ export class Room {
     this.players.set(id, p);
     this.order.push(id);
     if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = id;
-    this.sysChat(`${p.name} joined the room 👋`);
+    this.sysChat(p.spectator ? `${p.name} is watching the Cup 👀 (teams are locked)` : `${p.name} joined the room 👋`);
     this.broadcastState();
     return { player: p };
   }
@@ -168,6 +181,7 @@ export class Room {
         if (!p.connected && (this.phase === 'lobby' || this.phase === 'finished') && now() - p.lastSeen >= LOBBY_DROP_MS - 100) this.removePlayer(p.id, `${p.name} left`);
       }, LOBBY_DROP_MS);
     } else if (this.phase === 'playing') {
+      this.cup?.onDisconnect(p);
       this.checkHoleDone();
     }
     if (!this.connectedPlayers().length) this.onEmpty?.(this);
@@ -191,12 +205,16 @@ export class Room {
     if (pid !== this.hostId || this.phase !== 'lobby') return 'Only the host can change settings in the lobby.';
     s = s || {};
     const mode = MODES[s.mode] ? s.mode : this.settings.mode;
-    let course = COURSES[s.course] ? s.course : this.settings.course;
+    let course = COURSES[s.course] || (mode === 'cup' && s.course === 'rotate') ? s.course : this.settings.course;
     if (mode === 'mini') course = 'mini';
     else if (course === 'mini') course = 'tropical';
+    if (mode !== 'cup' && course === 'rotate') course = 'tropical';
     let holes = Number(s.holes);
     if (!MODES[mode].holes.includes(holes)) holes = MODES[mode].holes.includes(this.settings.holes) ? this.settings.holes : MODES[mode].def;
-    this.settings = { mode, course, holes };
+    const cupFormat = CUP_PRESETS[s.cupFormat] ? s.cupFormat : this.settings.cupFormat || 'full';
+    this.settings = { mode, course, holes, cupFormat };
+    // test hook: fixed list of formats (only in fast/test mode)
+    if (FAST && Array.isArray(s.formats)) this.settings.formats = s.formats.filter((f) => CUP_FORMATS[f]);
     this.broadcastState();
   }
 
@@ -205,6 +223,19 @@ export class Room {
     if (this.phase !== 'lobby') return 'Game already running.';
     if (!this.connectedPlayers().length) return 'No players.';
     const { mode, course, holes } = this.settings;
+    this.cup = null;
+    for (const p of this.playersList()) { p.team = null; p.spectator = false; }
+    if (mode === 'cup') {
+      const n = this.connectedPlayers().length;
+      if (n < 2 || n % 2) return `The Cup needs an even number of golfers (2, 4, 6 or 8). You have ${n} — ${n < 2 ? 'invite a friend' : 'invite one more or remove one'}.`;
+      for (const p of this.playersList()) if (!p.connected) { this.players.delete(p.id); this.order = this.order.filter((x) => x !== p.id); }
+      for (const p of this.playersList()) Object.assign(p, { total: 0, points: 0, scores: [], holeData: [], best: 0, powerup: null, ball: null, late: false });
+      this.matchStats = { longestDrive: null, closest: null, holeInOnes: [], splashes: {}, trees: {}, eagles: {} };
+      this.cup = new Cup(this);
+      this.emit('game:start', { settings: this.settings, cup: true });
+      this.cup.start();
+      return null;
+    }
     this.holes = [];
     if (mode === 'ctp') for (let i = 0; i < holes; i++) this.holes.push(getCTPHole(course, i));
     else if (mode === 'longest') for (let i = 0; i < holes; i++) this.holes.push(getDriveHole(course, i));
@@ -226,8 +257,8 @@ export class Room {
   backToLobby(pid) {
     if (pid !== this.hostId) return 'Only the host can do that.';
     this.clearTimers();
-    this.phase = 'lobby'; this.holeIdx = -1; this.hole = null; this.holes = [];
-    for (const p of this.playersList()) Object.assign(p, { total: 0, points: 0, scores: [], holeData: [], best: 0, powerup: null, ball: null });
+    this.phase = 'lobby'; this.holeIdx = -1; this.hole = null; this.holes = []; this.cup = null;
+    for (const p of this.playersList()) Object.assign(p, { total: 0, points: 0, scores: [], holeData: [], best: 0, powerup: null, ball: null, team: null, spectator: false });
     // clean up players who left
     for (const p of this.playersList()) if (!p.connected) this.removePlayer(p.id);
     this.emit('lobby', {});
@@ -239,6 +270,8 @@ export class Room {
     const p = this.players.get(target);
     if (p) this.removePlayer(target, `${p.name} was removed by the host`);
   }
+
+  pickShot(pid, choice) { return this.cup ? this.cup.pickShot(pid, String(choice || '')) : 'No Cup running.'; }
 
   skipHole(pid) {
     if (pid !== this.hostId || this.phase !== 'playing') return 'Only the host can skip.';
@@ -255,17 +288,33 @@ export class Room {
     p.prev = null;
   }
 
+  // shared by every mode: start the clock on a hole and tell everyone
+  beginHole(hole, idx, count, limit, extra = {}) {
+    this.clearTimers();
+    this._endPending = false;
+    this.hole = hole;
+    this.holeIdx = idx;
+    this.phase = 'playing';
+    this.holeStart = now();
+    this.startAt = this.holeStart + INTRO_MS;
+    this.deadline = this.startAt + limit;
+    this.emit('hole:start', {
+      holeIdx: idx, holeCount: count, hole, startAt: this.startAt, deadline: this.deadline,
+      holeStart: this.holeStart, serverNow: now(), ...extra,
+    });
+    this.broadcastState();
+    this.later(() => this.endHole(), this.deadline - now());
+    this.later(() => this.checkHoleDone(), INTRO_MS + 50);
+  }
+
   nextHole() {
+    if (this.cup) return this.cup.nextHole();
     this.clearTimers();
     this.holeIdx++;
     if (this.holeIdx >= this.holes.length) return this.finishGame();
     this.hole = this.holes[this.holeIdx];
-    this.phase = 'playing';
-    this.holeStart = now();
-    this.startAt = this.holeStart + INTRO_MS;
     const mode = this.settings.mode;
     const limit = mode === 'battle' ? 100_000 : mode === 'ctp' || mode === 'longest' ? 45_000 : this.hole.mini ? 150_000 : 240_000;
-    this.deadline = this.startAt + limit;
     for (const p of this.playersList()) { this.placeBall(p); p.ball.lie = surfaceAt(this.hole, p.ball.x, p.ball.y); }
     // Battle comeback power-ups for whoever is behind
     if (mode === 'battle' && this.holeIdx > 0) {
@@ -279,14 +328,7 @@ export class Room {
         }
       });
     }
-    this.emit('hole:start', {
-      holeIdx: this.holeIdx, holeCount: this.holes.length, hole: this.hole, startAt: this.startAt, deadline: this.deadline,
-      holeStart: this.holeStart, serverNow: now(), double: mode === 'battle' && this.holeIdx === this.holes.length - 1,
-    });
-    this.broadcastState();
-    this.later(() => this.endHole(), this.deadline - now());
-    // players who aren't connected don't hold the hole up
-    this.later(() => this.checkHoleDone(), INTRO_MS + 50);
+    this.beginHole(this.hole, this.holeIdx, this.holes.length, limit, { double: mode === 'battle' && this.holeIdx === this.holes.length - 1 });
   }
 
   shoot(pid, data) {
@@ -294,6 +336,7 @@ export class Room {
     if (!p || this.phase !== 'playing' || !p.ball) return 'Not your moment.';
     const t = now();
     if (t < this.startAt - 150) return 'Hole is starting…';
+    if (this.cup) { const err = this.cup.validateShot(p); if (err) return err; }
     if (p.ball.done) return 'You already finished this hole.';
     if (t < p.ball.busyUntil - 120) return 'Ball still moving.';
     if (!data || typeof data !== 'object') return 'Bad shot.';
@@ -358,11 +401,12 @@ export class Room {
       }
     }
 
-    if (mode === 'longest') {
+    const oneShot = mode === 'longest' || mode === 'ctp' || (this.cup && (h.drive || h.ctp));
+    if (oneShot && h.drive) {
       b.done = true;
       const yd = sim.result === 'rest' && !SURF[sim.endSurf]?.hazard ? Math.max(0, Math.round(h.tee.y - fin.y)) : 0;
       b.result = yd; out.yards = yd; out.foul = yd === 0;
-    } else if (mode === 'ctp') {
+    } else if (oneShot) {
       b.done = true;
       b.result = sim.result === 'holed' ? 0 : sim.result === 'rest' ? r1(Math.hypot(fin.x - h.pin.x, fin.y - h.pin.y)) : null;
       out.dist = b.result;
@@ -372,7 +416,7 @@ export class Room {
       out.holed = true; out.label = scoreName(b.strokes, h.par);
       if (b.strokes === 1) { this.matchStats.holeInOnes.push(p.name); records.holeInOne(h.theme, p.name); }
       if (b.strokes <= h.par - 2) this.matchStats.eagles[pid] = (this.matchStats.eagles[pid] || 0) + 1;
-      if (mode === 'battle') {
+      if (this.cup) { /* cup handles below */ } else if (mode === 'battle') {
         const firstDone = this.playersList().filter((q) => q.ball?.done && !q.ball.dnf).length === 1;
         if (firstDone) {
           const nd = Math.min(this.deadline, b.holedAt + 25_000);
@@ -387,6 +431,8 @@ export class Room {
       b.done = true; b.dnf = true; out.dnf = true; out.label = 'Picked up';
     }
     out.done = b.done;
+    out.ballId = b.id || pid;
+    if (this.cup) this.cup.afterShot(p, out);
     this.emit('shot', out);
     this.broadcastState();
     this.checkHoleDone();
@@ -407,7 +453,7 @@ export class Room {
 
   checkHoleDone() {
     if (this.phase !== 'playing') return;
-    const active = this.playersList().filter((p) => p.connected);
+    const active = this.playersList().filter((p) => p.connected && p.ball);
     if (!active.length) return; // everyone dropped: wait for reconnects (hole deadline still applies)
     if (active.some((p) => !p.ball?.done)) return;
     const busy = Math.max(0, ...this.playersList().map((p) => (p.ball?.busyUntil || 0) - now()));
@@ -420,6 +466,14 @@ export class Room {
     if (this.phase !== 'playing') return;
     this._endPending = false;
     this.clearTimers();
+    if (this.cup) {
+      const r = this.cup.endHole();
+      this.phase = 'holeEnd';
+      this.emit('hole:end', { cup: true, holeIdx: this.holeIdx, ...r, points: this.cup.points, next: now() + HOLE_END_MS });
+      this.broadcastState();
+      this.later(() => this.cup.nextHole(), HOLE_END_MS);
+      return;
+    }
     const h = this.hole, i = this.holeIdx, mode = this.settings.mode;
     const ps = this.playersList();
     const double = mode === 'battle' && i === this.holes.length - 1;
@@ -476,6 +530,10 @@ export class Room {
   }
 
   standings() {
+    if (this.cup) {
+      return this.playersList().filter((p) => p.team).map((p) => ({ pid: p.id, name: p.name, team: p.team, points: this.cup.stats.get(p.id)?.points || 0, rank: 0, total: 0, toPar: 0, best: 0 }))
+        .sort((a, b) => b.points - a.points).map((x, i) => ({ ...x, rank: i + 1 }));
+    }
     const mode = this.settings.mode;
     const ps = this.playersList();
     const parSoFar = (p) => p.scores.reduce((a, s, i) => a + (s !== undefined ? this.holes[i]?.par || 0 : 0), 0);
@@ -523,16 +581,21 @@ export class Room {
   }
 
   // ---------- social ----------
-  chatMsg(pid, text) {
+  chatMsg(pid, text, teamOnly = false) {
     const p = this.players.get(pid);
     if (!p) return;
+    if (teamOnly && !p.team) return 'Team chat opens once the Cup starts.';
     const t = now();
     p.chatTimes = p.chatTimes.filter((x) => t - x < 5000);
     if (p.chatTimes.length >= 5) return 'Slow down! 🐢';
     const txt = clean(text, 140);
     if (!txt) return;
     p.chatTimes.push(t);
-    const msg = { id: crypto.randomUUID(), pid, name: p.name, color: p.avatar.color, text: txt, t };
+    const msg = { id: crypto.randomUUID(), pid, name: p.name, color: p.avatar.color, text: txt, t, team: teamOnly ? p.team : null };
+    if (teamOnly) {
+      for (const q of this.playersList()) if (q.team === p.team && q.connected) this.io.to(q.socketId).emit('chat', msg);
+      return;
+    }
     this.chat.push(msg); if (this.chat.length > 40) this.chat.shift();
     this.emit('chat', msg);
   }

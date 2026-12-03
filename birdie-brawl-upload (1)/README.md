@@ -7,7 +7,8 @@ Real-time multiplayer golf for you and your friends. Create a private room, drop
 - **Real multiplayer.** A Node.js + Socket.IO server owns every room. Ball physics and scorekeeping run on the server, so nobody can cheat, and every device sees the same shot.
 - **Rooms:** 5-letter codes and invite links (`/r/CODE`), 1–8 players, no sign-up. You can join late in a match. The host role passes to someone else if the host leaves.
 - **Reconnects:** if you refresh, lose signal or switch apps, you go right back into your spot. A player who drops out never holds up the hole.
-- **5 modes:** Classic stroke play (3/6/9/18 holes), Battle (a race to hole out with comeback power-ups and double points on the last hole), Closest to the Pin, Longest Drive, and Mini Golf.
+- **🏆 The Birdie Cup (team mode):** a Ryder Cup–style competition. Red and Blue teams are drawn at random when the host presses START CUP, with a reveal animation. Each round uses a different format: Fourball (best ball), Foursomes (alternate shot, one shared ball), Scramble (teammates choose the best shot), Singles, Closest to the Pin, and Longest Drive. Chaos Cup adds Stroke Play and Team Knockout. Scoring is match play (win = 1 point, halve = ½), partners rotate between rounds, and a tied Cup goes to a sudden-death playoff. There's a live Cup scoreboard, team chat, power-ups for the trailing team, and an MVP with per-player win-loss-halve records. Needs 2, 4, 6 or 8 players.
+- **5 more modes:** Classic stroke play (3/6/9/18 holes), Battle (a race to hole out with comeback power-ups and double points on the last hole), Closest to the Pin, Longest Drive, and Mini Golf.
 - **6 courses:**
   - Tropical Paradise: ocean, beaches, lagoons, palms, a golf cart
   - Desert Dunes: island fairways, cacti, rocks, fast greens, tumbleweeds
@@ -24,6 +25,7 @@ Real-time multiplayer golf for you and your friends. Create a private room, drop
 npm install
 npm start            # → http://localhost:3000
 npm test             # plays full matches in every mode with real network clients
+node test/cup.test.js  # Birdie Cup: team draws, every format, scoring, playoff, reconnects
 ```
 
 To test with a phone on the same Wi-Fi, open `http://<your-computer-ip>:3000`.
@@ -65,7 +67,9 @@ Press anywhere on the course, **drag back like a slingshot**, and **release**. T
 ```
 server/index.js    HTTP + Socket.IO server, invite routes, API
 server/game.js     Rooms, modes, scoring, reconnects, power-ups (authoritative)
+server/cup.js      The Birdie Cup: teams, pairings, formats, match-play scoring, playoff
 server/records.js  Course records
+shared/cup.js      Cup format list (add a new format here)
 shared/physics.js  Ball physics — run by the server, used by the client for previews
 shared/courses.js  The 6 courses (generated from fixed seeds, so they're the same every time)
 public/            The game client (Canvas renderer, UI, touch controls, sound)

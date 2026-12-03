@@ -93,7 +93,7 @@ for (const [mode, course, holes, n] of [['classic', 'tropical', 3, 4], ['battle'
     const r = await bots[0].create({ mode, course, holes });
     for (const b of bots.slice(1)) assert.ok((await b.join(r.state.code)).ok);
     await sleep(80);
-    assert.deepEqual(bots[0].state.settings, { mode, course, holes });
+    assert.deepEqual({ mode: bots[0].state.settings.mode, course: bots[0].state.settings.course, holes: bots[0].state.settings.holes }, { mode, course, holes });
     assert.ok((await call(bots[0].s, 'game:start')).ok);
     await Promise.all(bots.map((b) => b.waitFor('game:end', 120000)));
     const f = bots[0].final;

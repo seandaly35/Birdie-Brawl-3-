@@ -100,6 +100,7 @@
         <div class="card players-card">
           <div class="card-title">Golfers <span id="player-count">1/8</span></div>
           <div class="players" id="players"></div>
+          <div class="cup-teams hidden" id="cup-teams"></div>
         </div>
         <div class="card settings-card">
           <div class="card-title">Game <span class="host-note" id="host-note"></span></div>
@@ -108,6 +109,11 @@
           <div class="courses" id="courses"></div>
           <div class="card-subtitle" id="holes-label">Holes</div>
           <div class="seg" id="holes"></div>
+          <div id="cup-opts" class="hidden">
+            <div class="card-subtitle">Cup format</div>
+            <div class="modes" id="cup-presets"></div>
+            <div class="cup-preview" id="cup-preview"></div>
+          </div>
         </div>
       </div>
       <div class="lobby-foot">
@@ -128,7 +134,9 @@
       <div class="timer hidden" id="timer">0:30</div>
       <div class="wind" id="wind" title="Wind"><div class="wind-arrow" id="wind-arrow">➤</div><div class="wind-mph" id="wind-mph">0</div></div>
     </div>
+    <div class="cupbar hidden" id="cupbar"></div>
     <div class="board" id="board"></div>
+    <div class="choose hidden" id="choose"></div>
     <div class="feed" id="feed"></div>
     <div class="banner hidden" id="banner"></div>
     <div class="toast-wrap" id="toasts"></div>
@@ -154,9 +162,11 @@
   <!-- ============ OVERLAYS ============ -->
   <div class="overlay hidden" id="holeend"></div>
   <div class="overlay hidden" id="final"></div>
+  <div class="overlay hidden" id="cupov"></div>
 
   <aside class="drawer" id="chat">
     <div class="drawer-head"><b>Room chat</b><button class="icon-btn" id="chat-close" aria-label="Close chat">✕</button></div>
+    <div class="chat-tabs hidden" id="chat-tabs"><button data-ch="all" class="sel">🌍 Everyone</button><button data-ch="team">Team only</button></div>
     <div class="chat-list" id="chat-list"></div>
     <div class="quick" id="quick"></div>
     <form class="chat-form" id="chat-form"><input id="chat-input" maxlength="140" placeholder="Talk some (friendly) trash…" autocomplete="off" enterkeyhint="send" /><button class="btn btn-primary" type="submit">Send</button></form>
