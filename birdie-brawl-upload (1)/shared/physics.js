@@ -233,15 +233,30 @@ export function launch(hole, start, club, angle, power, opts = {}) {
   };
 }
 
+// Putter power needed to roll `dist` yards along `angle` (inverse of the putt preview)
+export function puttPowerFor(hole, start, angle, dist) {
+  const surf = surfaceAt(hole, start.x, start.y);
+  const ref = Math.min(surfRoll(hole, surf), 12);
+  let need = 0;
+  const ds = 0.2, cx = Math.cos(angle), cy = Math.sin(angle);
+  for (let d = 0; d < dist; d += ds) need += 2 * surfRoll(hole, surfaceAt(hole, start.x + cx * d, start.y + cy * d)) * ds;
+  return need / (2 * ref * puttMax(hole)); // v0² = 2·ref·max·p
+}
+
 // Predicted (no-collision) landing point — used for the aim guide.
 export function predictLanding(hole, start, clubId, angle, power, opts = {}) {
   const club = CLUBS[clubId];
   const L = launch(hole, start, club, angle, power, opts);
   if (club.id === 'putter') {
-    const roll = surfRoll(hole, L.surf);
-    const v = Math.hypot(L.vx, L.vy);
-    const d = (v * v) / (2 * roll);
-    return { x: start.x + Math.cos(angle) * d, y: start.y + Math.sin(angle) * d, t: v / roll, putt: true };
+    // roll out along the line, slowing at each surface's own rate (tee mat, fringe, green…)
+    let v2 = L.vx * L.vx + L.vy * L.vy, d = 0;
+    const ds = 0.2, cx = Math.cos(angle), cy = Math.sin(angle);
+    while (v2 > 0 && d < 400) {
+      const sid = surfaceAt(hole, start.x + cx * d, start.y + cy * d);
+      if (SURF[sid]?.hazard) break;
+      v2 -= 2 * surfRoll(hole, sid) * ds; d += ds;
+    }
+    return { x: start.x + cx * d, y: start.y + cy * d, t: 1, putt: true };
   }
   // time to fall from z0 back to 0
   const vz = L.vz, z0 = L.z0;
@@ -250,50 +265,47 @@ export function predictLanding(hole, start, clubId, angle, power, opts = {}) {
   return { x: start.x + L.vx * T + 0.5 * ax * T * T, y: start.y + L.vy * T + 0.5 * ay * T * T, t: T, vz, z0, vx: L.vx, vy: L.vy, ax, ay };
 }
 
-// ---------- swing meter → shot (deterministic, skill-based) ----------
-// timing: ms the second swing tap was early (<0) or late (>0) vs. the impact line
-// loc:    where the location-meter needle stopped, -1 (far left) … +1 (far right)
-export const METER = {
-  PERFECT_MS: 35, GOOD_MS: 90, MISS_MS: 250,
-  LOC_PERFECT: 0.08, LOC_GOOD: 0.25,
-  MAX_DEV: { driver: 10, wood: 9, iron: 7, wedge: 5.5, chip: 4.5, putter: 5 },
-  CURVE: { driver: 16, wood: 14, iron: 11, wedge: 7, chip: 4, putter: 0 },
+// ---------- one-tap swing meter → shot (deterministic, skill-based) ----------
+// The player privately aims at a target spot; that sets the "target power" (where the PERFECT
+// zone sits on the bar). One tap stops the needle at `pos` (0 … 1.15, past 1.0 = overswing).
+//   PERFECT    |pos - target| ≤ 0.06  → exactly the aimed distance, dead straight
+//   GOOD       |pos - target| ≤ 0.14  → power as stopped, tiny drift
+//   CONTROLLED  stopped well short     → shorter, still fairly straight (handy for touch shots)
+//   OVERSWING   stopped well past      → extra distance, less control: hook or slice
+export const SWING = {
+  MAX: 1.15, PERFECT: 0.06, GOOD: 0.14,
   LIE: { rough: 1.3, sand: 1.6, waste: 1.4, beach: 1.4, rock: 1.3 },
+  CURVE: { driver: 16, wood: 14, iron: 11, wedge: 7, chip: 4, putter: 0 },
 };
-const clamp01 = (v) => Math.max(0, Math.min(1, v));
-export function timingGrade(ms) {
-  const q = Math.abs(ms);
-  if (q <= METER.PERFECT_MS) return 'perfect';
-  if (q <= METER.GOOD_MS) return ms < 0 ? 'good-early' : 'good-late';
-  return ms < 0 ? 'early' : 'late';
+export function swingGrade(pos, target) {
+  const off = pos - target;
+  if (Math.abs(off) <= SWING.PERFECT) return 'perfect';
+  if (Math.abs(off) <= SWING.GOOD) return 'good';
+  return off < 0 ? 'controlled' : 'overswing';
 }
-export function locGrade(loc) {
-  const q = Math.abs(loc);
-  if (q <= METER.LOC_PERFECT) return 'perfect';
-  if (q <= METER.LOC_GOOD) return loc < 0 ? 'good-left' : 'good-right';
-  return loc < 0 ? 'left' : 'right';
-}
-export function meterEffect(clubId, timing, loc, lie = 'fairway', opts = {}) {
-  timing = Math.max(-METER.MISS_MS, Math.min(METER.MISS_MS, Number(timing) || 0));
-  loc = Math.max(-1, Math.min(1, Number(loc) || 0));
-  const tq = Math.abs(timing);
-  // distance: perfect = full, good = up to -6%, poor = down to -30%
-  let distMult = 1;
-  if (tq > METER.PERFECT_MS) distMult -= Math.min(1, (tq - METER.PERFECT_MS) / (METER.GOOD_MS - METER.PERFECT_MS)) * 0.06;
-  if (tq > METER.GOOD_MS) distMult -= Math.min(1, (tq - METER.GOOD_MS) / (METER.MISS_MS - METER.GOOD_MS)) * 0.24;
-  // direction: perfect location = dead straight
-  const lq = Math.abs(loc);
-  let angleDeg = lq <= METER.LOC_PERFECT ? 0 : Math.sign(loc) * ((lq - METER.LOC_PERFECT) / (1 - METER.LOC_PERFECT)) * (METER.MAX_DEV[clubId] ?? 7);
-  // curve: early timing hooks (left), late timing slices (right); a wild location adds more
-  const tc = Math.sign(timing) * clamp01((tq - METER.PERFECT_MS) / (METER.MISS_MS - METER.PERFECT_MS));
-  const lc = Math.sign(loc) * clamp01((lq - METER.LOC_GOOD) / (1 - METER.LOC_GOOD));
-  let curve = Math.max(-1, Math.min(1, tc * 0.7 + lc * 0.8));
-  const lieMult = METER.LIE[lie] || 1;
-  angleDeg *= lieMult; curve *= lieMult;
-  if (clubId === 'putter') curve = 0;
+// dir: which way the needle was travelling when tapped (+1 forward, -1 coming back) — decides slice vs hook
+export function swingEffect(clubId, pos, target, dir = 1, lie = 'fairway', opts = {}) {
+  pos = Math.max(0.02, Math.min(SWING.MAX, Number(pos) || 0));
+  target = Math.max(0.03, Math.min(1, Number(target) || 1));
+  const off = pos - target;
+  const grade = swingGrade(pos, target);
+  let power = pos <= 1 ? pos : 1 + (pos - 1) * 0.3;
+  let angleDeg = 0, curve = 0, rollMult = 1;
+  if (grade === 'perfect') { power = target; }
+  else if (grade === 'good') { angleDeg = Math.sign(off) * ((Math.abs(off) - SWING.PERFECT) / (SWING.GOOD - SWING.PERFECT)) * 1.2; }
+  else if (grade === 'controlled') { angleDeg = -Math.min(1, (-off - SWING.GOOD) / 0.3) * 1.2; rollMult = 0.88; }
+  else {
+    const k = Math.min(1, (off - SWING.GOOD) / 0.25);
+    const side = dir < 0 ? -1 : 1; // still climbing = slice (right), on the way back = hook (left)
+    angleDeg = side * (1.5 + 3.5 * k);
+    curve = side * (0.15 + 0.45 * k);
+    rollMult = 1.2;
+  }
+  const lm = SWING.LIE[lie] || 1;
+  angleDeg *= lm; curve *= lm;
+  if (clubId === 'putter') { curve = 0; angleDeg *= 0.6; rollMult = 1; }
   if (opts.laser) { angleDeg = 0; curve = 0; }
-  const tg = timingGrade(timing), lg = locGrade(loc);
-  return { distMult, angleDeg, curve, timing: tg, loc: lg, perfect: tg === 'perfect' && lg === 'perfect' };
+  return { power: Math.max(0.02, power), angleDeg, curve, rollMult, grade };
 }
 
 // ---------- the simulation ----------
@@ -314,7 +326,7 @@ export function simulateShot(hole, start, shot, opts = {}) {
   if (opts.noError) errStd = 0;
   const errDeg = gauss(rng) * errStd * 0.6;
   const angle = shot.angle + ((errDeg + (opts.angleDeg || 0)) * Math.PI) / 180;
-  const curveA = (opts.curve || 0) * (METER.CURVE[club.id] ?? 10); // sideways yd/s² while airborne
+  const curveA = (opts.curve || 0) * (SWING.CURVE[club.id] ?? 10); // sideways yd/s² while airborne
 
   const L = launch(hole, start, club, angle, power, opts);
   const b = { x: start.x, y: start.y, z: L.z0, vx: L.vx, vy: L.vy, vz: L.vz };
@@ -397,7 +409,7 @@ export function simulateShot(hole, start, shot, opts = {}) {
         ev('land', { surf: sId, v: r2(-b.vz) });
         // steeper landings check up more (wedges stop, drivers release)
         const sinA = -b.vz / Math.hypot(hs, b.vz);
-        const keep = s.keep * (1 - 0.7 * sinA);
+        const keep = Math.min(0.95, s.keep * (1 - 0.7 * sinA) * (opts.rollMult || 1));
         b.vz = -b.vz * s.bounce;
         b.vx *= keep; b.vy *= keep;
         if (b.vz < 2.5) { b.vz = 0; mode = 'roll'; }
@@ -435,7 +447,7 @@ export function simulateShot(hole, start, shot, opts = {}) {
         }
       }
 
-      const roll = surfRoll(hole, sId);
+      const roll = surfRoll(hole, sId) / (opts.rollMult || 1);
       const sl = slopeAt(hole, b.x, b.y);
       b.vx += sl.sx * SIM_DT; b.vy += sl.sy * SIM_DT;
       let sp = Math.hypot(b.vx, b.vy);

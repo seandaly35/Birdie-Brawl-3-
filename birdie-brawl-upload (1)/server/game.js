@@ -1,6 +1,6 @@
 // Birdie Brawl — authoritative room & match logic.
 import crypto from 'node:crypto';
-import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF, meterEffect } from '../shared/physics.js';
+import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF, swingEffect } from '../shared/physics.js';
 import { getHole, getCTPHole, getDriveHole, COURSES, MODES, FULL_COURSES } from '../shared/courses.js';
 import { records } from './records.js';
 import { Cup } from './cup.js';
@@ -359,20 +359,21 @@ export class Room {
     if (data.usePowerup && p.powerup === 'magnet') { p.ball.magnet = true; used = 'magnet'; p.powerup = null; }
     if (p.ball.magnet) opts.cupMult = 2.4;
 
-    // Swing + location meters: the result is computed here from the player's timing inputs (no dice rolls)
+    // One-tap swing meter: the shot is computed here from where the player stopped the needle (no dice rolls)
     let meter = null;
-    const hasMeter = data.timing !== undefined || data.loc !== undefined;
-    if (hasMeter) {
-      const timing = Number(data.timing), loc = Number(data.loc);
-      if (!Number.isFinite(timing) || !Number.isFinite(loc)) return 'Bad swing.';
+    let shotPower = power;
+    if (data.swing && typeof data.swing === 'object') {
+      const pos = Number(data.swing.pos), target = Number(data.swing.target), dir = Number(data.swing.dir) < 0 ? -1 : 1;
+      if (!Number.isFinite(pos) || !Number.isFinite(target)) return 'Bad swing.';
       const laser = opts.noError === true;
-      const m = meterEffect(club, timing, loc, p.ball.lie || surfaceAt(h, p.ball.x, p.ball.y), { laser });
-      opts.noError = true; opts.distMult = m.distMult; opts.angleDeg = m.angleDeg; opts.curve = m.curve;
-      meter = { timing: m.timing, loc: m.loc, perfect: m.perfect, power: Math.round(power * 100), laser };
+      const m = swingEffect(club, pos, target, dir, p.ball.lie || surfaceAt(h, p.ball.x, p.ball.y), { laser });
+      opts.noError = true; opts.angleDeg = m.angleDeg; opts.curve = m.curve; opts.rollMult = m.rollMult;
+      shotPower = Math.min(1, m.power); opts.distMult = m.power > 1 ? m.power : 1;
+      meter = { grade: m.grade, perfect: m.grade === 'perfect', power: Math.round(Math.min(1.15, Math.max(0, pos)) * 100), laser };
     }
     const start = { x: p.ball.x, y: p.ball.y };
     p.prev = { x: p.ball.x, y: p.ball.y, strokes: p.ball.strokes, lie: p.ball.lie };
-    const sim = simulateShot(h, start, { club, angle, power }, opts);
+    const sim = simulateShot(h, start, { club, angle, power: shotPower }, opts);
     const b = p.ball;
     b.strokes++;
     let penalty = 0;

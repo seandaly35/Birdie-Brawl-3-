@@ -3,7 +3,7 @@ import { Renderer, flightArc, hexA } from './render.js';
 import { drawAvatar, avatarCanvas, COLORS, HATS, FACES } from './avatar.js';
 import { sfx, unlockAudio, isMuted, setMuted } from './audio.js';
 import { SwingMeter } from './swing.js';
-import { CLUBS, CLUB_ORDER, surfaceAt, SURF, predictLanding, lieMultiplier, puttMax } from '/shared/physics.js';
+import { CLUBS, CLUB_ORDER, surfaceAt, SURF, predictLanding, lieMultiplier, puttMax, puttPowerFor } from '/shared/physics.js';
 import { COURSES, MODES, FULL_COURSES, getHole } from '/shared/courses.js';
 import { CUP_FORMATS, CUP_PRESETS, CUP_NAME, TEAMS, presetFormats } from '/shared/cup.js';
 
@@ -364,15 +364,14 @@ async function openModal(kind) {
   $('#modal').classList.remove('hidden');
   if (kind === 'howto') {
     body.innerHTML = `<h2>How to play ⛳</h2>
-      <p><b>Aim:</b> tap or drag anywhere on the course to point your shot. The dotted arc shows where a full-power shot lands (wind included). Only you can see your aim.</p>
-      <p><b>Swing meter:</b> tap <b>SWING</b> to start the backswing, then tap again to set your <b>power</b>. The needle then races back, so tap when it crosses the <b>green line</b>. Perfect timing gives full distance; early hooks left, late slices right.</p>
-      <p><b>Location meter:</b> next, stop the <b>AIM</b> needle in the middle. Dead center flies straight; the further off, the bigger the miss.</p>
+      <p><b>Aim:</b> tap or drag on the course to pick the exact spot you want the ball to land (or, with the putter, stop). The dotted arc shows the flight, wind included. Only you can see your aim.</p>
+      <p><b>Swing:</b> press <b>START SWING</b> and a needle sweeps along the power bar. <b>Tap once</b> to stop it. The green <b>PERFECT</b> zone sits exactly where you need to stop to reach the spot you aimed at: perfect flies straight to that spot. <b>GOOD</b> is close. <b>CONTROLLED</b> (stopping early) comes up short but stays straight. <b>OVERSWING</b> (stopping late) goes long with a hook or slice.</p>
       <p><b>Clubs:</b> the ★ club is recommended for your distance. Driver goes farthest; wedges stop fast; the putter rolls along the ground.</p>
       <ul><li>🏖️ Bunkers & rough eat distance and accuracy</li><li>🌊 Water / out of bounds = +1 penalty, replay from your last spot</li><li>➰ Arrows on greens show the slope — the ball will break that way</li><li>🌬️ Wind pushes the ball while it's in the air</li><li>🌀 Pads, portals, windmills & drones keep moving — time your shot!</li></ul>
       <p><b>Everyone plays at the same time</b> — you'll see your friends' balls fly in real time. The hole ends when everyone's holed out.</p>
       <p><b>🏆 The Birdie Cup:</b> Red vs Blue teams are drawn at random. Each round uses a different format: Fourball (best ball), Foursomes (alternate shot with one shared ball), Scramble (pick the best shot), Singles, Closest to the Pin and Longest Drive. Win a match for 1 point, halve it for ½. A tie goes to a sudden-death playoff.</p>
       <p><b>Modes:</b> Classic (lowest strokes), Battle (race — finishing order scores points, trailing players get power-ups, last hole is double), Closest to the Pin, Longest Drive, Mini Golf.</p>
-      <p>On a computer: <b>Space</b> works as the SWING button, <b>←/→</b> fine-tune your aim (hold Shift for bigger steps), <b>1–6</b> pick clubs and <b>V</b> toggles the course map.</p>`;
+      <p>On a computer: <b>Space</b> works as the swing button, <b>←/→</b> fine-tune direction and <b>↑/↓</b> distance (hold Shift for bigger steps), <b>1–6</b> pick clubs and <b>V</b> toggles the course map.</p>`;
   } else if (kind === 'records') {
     body.innerHTML = '<h2>🏆 Course records</h2><p>Loading…</p>';
     try {
@@ -571,11 +570,10 @@ function shotFeedback(a) {
   const surf = a.lie;
   const s = SURF[surf];
   let msg = null, kind = 'info';
-  if (a.meter && !a.meter.perfect) {
-    const t = { 'good-early': 'Slightly early', 'good-late': 'Slightly late', early: 'Early swing — hooked', late: 'Late swing — sliced' }[a.meter.timing];
-    const l = { 'good-left': 'a touch left', 'good-right': 'a touch right', left: 'pulled left', right: 'pushed right' }[a.meter.loc];
-    if (t || l) toast([t, l].filter(Boolean).join(' · '), (a.meter.timing === 'early' || a.meter.timing === 'late' || a.meter.loc === 'left' || a.meter.loc === 'right') ? 'bad' : 'info', 1800);
-  } else if (a.meter?.perfect) toast('✨ Perfect swing — pure contact!', 'good', 1800);
+  if (a.meter) {
+    const t = { perfect: ['✨ PERFECT SWING!', 'good'], good: ['GREAT SHOT!', 'good'], controlled: ['Controlled — came up a bit short', 'info'], overswing: [`OVERSWING! ${a.errDeg < 0 ? 'Hooked left 🪝' : 'Sliced right 🍌'}`, 'bad'] }[a.meter.grade];
+    if (t) toast(`${t[0]} · POWER ${a.meter.power}%`, t[1], 1800);
+  }
   if (a.club !== 'putter' && a.power < 0.08) { msg = 'Whiff?! 😂'; kind = 'bad'; }
   else if (a.drive) { msg = `${a.drive} yd drive${a.drive > 290 ? '! 💥' : ''}`; kind = a.drive > 270 ? 'good' : 'info'; }
   if (a.events.some((e) => e.type === 'tree')) { msg = 'BONK! Timber! 🌳'; kind = 'bad'; }
@@ -688,7 +686,7 @@ const swing = new SwingMeter($('#swing'), {
   onStart: () => { setPreparing(true); $('#emote-pop').classList.add('hidden'); },
   onCancel: () => setPreparing(false),
   onShot: (r) => {
-    if (r.perfect) { const b = myBall(); if (b) { R.burst(b.x, b.y, 'sparkle', '#ffd32a'); R.floatText(b.x, b.y, 'PERFECT!', '#ffd32a', 26); } R.shake = 4; }
+    if (r.grade === 'perfect') { const b = myBall(); if (b) { R.burst(b.x, b.y, 'sparkle', '#ffd32a'); R.floatText(b.x, b.y, 'PERFECT!', '#ffd32a', 26); } R.shake = 4; }
     if (S.shownHint < 3) { S.shownHint++; store.set('bb-hint', S.shownHint); }
     shoot(r);
   },
@@ -702,7 +700,20 @@ function aimKey() { const b = myBall(); return b ? `${b.id}:${b.x}:${b.y}` : nul
 function resetAim() {
   const b = myBall(); if (!b || !S.hole) return;
   S.aimAngle = S.hole.drive ? -Math.PI / 2 : Math.atan2(S.hole.pin.y - b.y, S.hole.pin.x - b.x);
+  S.aimDist = S.hole.drive ? 1e4 : Math.hypot(S.hole.pin.x - b.x, S.hole.pin.y - b.y);
   S.aimFor = aimKey();
+}
+// distance a 100 % swing would travel along the current aim (wind & lie included)
+function fullDist() {
+  const b = myBall(); if (!b || !S.hole) return 1;
+  const L = predictLanding(S.hole, { x: b.x, y: b.y }, S.club, S.aimAngle ?? 0, 1, { isTee: me()?.ball?.strokes === 0, powerMult: S.armed && me()?.powerup === 'mega' && S.club !== 'putter' ? 1.3 : 1 });
+  return Math.max(1, Math.hypot(L.x - b.x, L.y - b.y));
+}
+// power needed to reach the spot you aimed at → where the PERFECT zone sits on the meter
+function targetPower() {
+  const b = myBall();
+  if (b && S.club === 'putter' && S.aimDist !== undefined) return Math.max(0.03, Math.min(1, puttPowerFor(S.hole, { x: b.x, y: b.y }, S.aimAngle ?? 0, Math.min(S.aimDist, fullDist()))));
+  return Math.max(0.05, Math.min(1, (S.aimDist ?? 1e4) / fullDist()));
 }
 function aimAt(e) {
   const b = myBall(); if (!b) return;
@@ -710,6 +721,7 @@ function aimAt(e) {
   const dx = w.x - b.x, dy = w.y - b.y;
   if (Math.hypot(dx, dy) * R.cam.s < 18) return; // too close to the ball to read a direction
   S.aimAngle = Math.atan2(dy, dx);
+  S.aimDist = Math.hypot(dx, dy);
   S.aimFor = aimKey();
   frameCameraSoon();
 }
@@ -745,13 +757,19 @@ window.addEventListener('keydown', (e) => {
     S.aimAngle += (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 5 : 0.7) * Math.PI / 180;
     setPreparing(true); frameCameraSoon();
   }
+  if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && canShoot() && !swing.busy && S.aimAngle !== undefined) {
+    e.preventDefault();
+    const fd = fullDist();
+    S.aimDist = Math.max(1, Math.min(fd, Math.min(S.aimDist ?? fd, fd) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : S.club === 'putter' ? 0.5 : 2)));
+    setPreparing(true);
+  }
   if (e.key === 'v' || e.key === 'V') $('#btn-view').click();
   if (e.key === 'Escape') { swing.cancel(); closeChat(); }
 });
 async function shoot(r) {
   S.shotPending = true;
   const angle = S.aimAngle ?? 0;
-  const res = await emit('shot', { club: S.club, angle, power: r.power, timing: r.timing, loc: r.loc, usePowerup: S.armed });
+  const res = await emit('shot', { club: S.club, angle, power: Math.max(0.02, Math.min(1, r.pos)), swing: { pos: r.pos, target: r.target, dir: r.dir }, usePowerup: S.armed });
   if (!res.ok) { S.shotPending = false; toast(res.error, 'info'); swing.hide(); }
   setPreparing(false);
 }
@@ -1036,14 +1054,14 @@ function scorecardEl(res) {
 // =====================================================================
 socket.on('connect', async () => {
   $('#conn').classList.add('hidden');
-  await syncClock();
-  // silently rejoin after a refresh / network blip
+  // silently rejoin after a refresh / network blip — straight away, then sync the clock
   const sess = store.get('bb-session', null);
   if (sess && Date.now() - sess.t < 12 * 3600_000 && (!S.invite || S.invite === sess.code)) {
-    const ok = await joinRoom(sess.code, sess.token);
-    if (!ok && S.room) { store.del('bb-session'); }
-    if (!ok && !S.room) store.del('bb-session');
+    let ok = await joinRoom(sess.code, sess.token);
+    if (!ok) { await new Promise((r) => setTimeout(r, 1200)); ok = await joinRoom(sess.code, sess.token); }
+    if (!ok) store.del('bb-session');
   }
+  await syncClock();
 });
 socket.on('disconnect', () => { if (S.room) $('#conn').classList.remove('hidden'); });
 socket.on('state', (st) => {
@@ -1123,6 +1141,7 @@ function loop(now) {
     let aim = null;
     const mb = myBall();
     updateSwing();
+    if (mb && canShoot() && S.aimAngle !== undefined && swing.state === 'aim') swing.setTarget(targetPower());
     if (mb && canShoot() && S.aimAngle !== undefined && swing.visible) {
       const c = S.room?.cup && me()?.team ? TEAMS[me().team].color : me()?.avatar.color || '#fff';
       aim = aimGuide(mb, S.club, S.aimAngle, swing.previewPower(), c, me().ball.strokes === 0);
@@ -1314,14 +1333,14 @@ function showReveal(t) {
   const shuffleMs = Math.min(1600, total * 0.15), countMs = Math.min(3400, total * 0.33);
   const step = Math.max(120, Math.min(650, (total - shuffleMs - countMs - 400) / Math.max(1, order.length)));
   order.forEach(([team, id], i) => setTimeout(() => {
-    const c = cards.get(id); if (!c) return;
+    const c = cards.get(id); const col = $(`#rv-${team}`); if (!c || !col) return;
     const from = c.getBoundingClientRect();
     c.classList.remove('shuffle'); c.classList.add('land', `t${team}`);
-    $(`#rv-${team}`).appendChild(c);
+    col.appendChild(c);
     const to = c.getBoundingClientRect();
     c.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(1.2)` }, { transform: 'none' }], { duration: Math.min(500, step * 0.9), easing: 'cubic-bezier(.2,1.3,.4,1)' });
     sfx.pop();
-    if (id === S.me?.id) { $('#rv-sub').textContent = `You're on ${TEAMS[team].name}! ${TEAMS[team].emoji}`; $('#rv-sub').className = `rv-sub t${team}`; }
+    if (id === S.me?.id && $('#rv-sub')) { $('#rv-sub').textContent = `You're on ${TEAMS[team].name}! ${TEAMS[team].emoji}`; $('#rv-sub').className = `rv-sub t${team}`; }
   }, shuffleMs + i * step));
   const countStart = shuffleMs + order.length * step + 300;
   ['3', '2', '1', 'TEE OFF!'].forEach((txt, i) => setTimeout(() => {

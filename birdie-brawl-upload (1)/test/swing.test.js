@@ -26,7 +26,7 @@ const lastHole = (c) => [...c.got].reverse().find(([e]) => e === 'hole:start')?.
 await test('aiming is private: other players receive no direction, power, club or meter data', async () => {
   const [a, b, c] = await room(3, { mode: 'classic', course: 'tropical', holes: 3 });
   b.got.length = 0; c.got.length = 0;
-  a.emit('aim', { angle: 1.234, power: 0.77, club: 'driver', timing: 12, loc: 0.3, on: true });
+  a.emit('aim', { angle: 1.234, power: 0.77, club: 'driver', target: 0.66, pos: 0.5, on: true });
   a.emit('aim', { on: false });
   await sleep(150);
   for (const other of [b, c]) {
@@ -42,51 +42,68 @@ await test('aiming is private: other players receive no direction, power, club o
   [a, b, c].forEach((s) => s.close());
 });
 
-await test('meters are deterministic: same timing + location → identical shot', async () => {
-  const ends = [];
-  for (let k = 0; k < 2; k++) {
-    const [a] = await room(1, { mode: 'longest', course: 'desert', holes: 3 });
-    a.got.length = 0;
-    const r = await call(a, 'shot', { club: 'driver', angle: -Math.PI / 2, power: 0.9, timing: 40, loc: -0.2 });
-    assert.ok(r.ok, r.error);
-    await sleep(100);
-    const sh = a.got.find(([e]) => e === 'shot')[1];
-    ends.push(sh.pos); a.close();
-  }
-  assert.deepEqual(ends[0], ends[1]);
+const shoot = async (settings, swing, angle = -Math.PI / 2, club = 'driver') => {
+  const [a] = await room(1, settings);
+  const h = lastHole(a).hole;
+  a.got.length = 0;
+  const r = await call(a, 'shot', { club, angle, power: Math.min(1, swing.pos), swing });
+  assert.ok(r.ok, r.error);
+  await sleep(100);
+  const sh = a.got.find(([e]) => e === 'shot')[1];
+  a.close();
+  const land = sh.landing || sh.pos;
+  return { sh, h, dx: land.x - h.tee.x, carry: h.tee.y - land.y, endX: sh.pos.x - h.tee.x };
+};
+
+await test('one-tap meter is deterministic: same stop → identical shot', async () => {
+  const a = await shoot({ mode: 'longest', course: 'desert', holes: 3 }, { pos: 0.71, target: 0.8, dir: 1 });
+  const b = await shoot({ mode: 'longest', course: 'desert', holes: 3 }, { pos: 0.71, target: 0.8, dir: 1 });
+  assert.deepEqual(a.sh.pos, b.sh.pos);
 });
 
-await test('perfect swing flies straight; early hooks left, late slices right; bad location sprays; bad timing loses distance', async () => {
-  const results = {};
-  for (const [name, timing, loc] of [['perfect', 0, 0], ['early', -200, 0], ['late', 200, 0], ['locL', 0, -0.7], ['locR', 0, 0.7]]) {
-    const [a] = await room(1, { mode: 'longest', course: 'tropical', holes: 3 });
-    const h = lastHole(a).hole;
-    a.got.length = 0;
-    const r = await call(a, 'shot', { club: 'driver', angle: -Math.PI / 2, power: 0.9, timing, loc });
-    assert.ok(r.ok, r.error);
-    await sleep(100);
-    const sh = a.got.find(([e]) => e === 'shot')[1];
-    const land = sh.landing || sh.pos;
-    results[name] = { dx: land.x - h.tee.x, carry: h.tee.y - land.y, meter: sh.meter };
-    a.close();
-  }
-  const R = results;
-  console.log('   ' + Object.entries(R).map(([k, v]) => `${k}: ${Math.round(v.carry)}yd carry, ${v.dx > 0 ? '+' : ''}${Math.round(v.dx)}yd side`).join(' | '));
-  assert.equal(R.perfect.meter.perfect, true);
-  // the range has wind, so compare against the perfect shot rather than zero
-  assert.ok(R.early.dx < R.perfect.dx - 5, 'early → hook left');
-  assert.ok(R.late.dx > R.perfect.dx + 5, 'late → slice right');
-  assert.ok(R.early.carry < R.perfect.carry - 20 && R.late.carry < R.perfect.carry - 20, 'poor timing costs distance');
-  assert.ok(R.locL.dx < R.perfect.dx - 15 && R.locR.dx > R.perfect.dx + 15, 'poor location = big directional miss');
-  assert.ok(Math.abs(R.locL.carry - R.perfect.carry) < 10, 'perfect timing keeps the distance even with a bad location');
-  assert.equal(R.early.meter.timing, 'early'); assert.equal(R.locR.meter.loc, 'right');
+await test('zones: PERFECT hits the aimed distance straight; GOOD close; CONTROLLED short & straight; OVERSWING long with hook/slice', async () => {
+  const S = { mode: 'longest', course: 'tropical', holes: 3 };
+  const R = {
+    perfect: await shoot(S, { pos: 0.84, target: 0.8, dir: 1 }),
+    perfect2: await shoot(S, { pos: 0.77, target: 0.8, dir: -1 }),
+    good: await shoot(S, { pos: 0.9, target: 0.8, dir: 1 }),
+    controlled: await shoot(S, { pos: 0.45, target: 0.8, dir: 1 }),
+    overSlice: await shoot(S, { pos: 1.1, target: 0.8, dir: 1 }),
+    overHook: await shoot(S, { pos: 1.1, target: 0.8, dir: -1 }),
+  };
+  console.log('   ' + Object.entries(R).map(([k, v]) => `${k}: ${v.sh.meter.grade} ${Math.round(v.carry)}yd, side ${Math.round(v.dx)}`).join(' | '));
+  assert.equal(R.perfect.sh.meter.grade, 'perfect'); assert.equal(R.perfect.sh.meter.perfect, true);
+  assert.equal(R.good.sh.meter.grade, 'good'); assert.equal(R.controlled.sh.meter.grade, 'controlled'); assert.equal(R.overSlice.sh.meter.grade, 'overswing');
+  assert.ok(Math.abs(R.perfect.carry - R.perfect2.carry) < 0.5 && Math.abs(R.perfect.dx - R.perfect2.dx) < 0.5, 'anywhere in the perfect zone = the same perfect shot');
+  assert.ok(Math.abs(R.good.dx - R.perfect.dx) < 8 && R.good.carry > R.perfect.carry, 'good: close to the line, power as stopped');
+  assert.ok(R.controlled.carry < R.perfect.carry - 60 && Math.abs(R.controlled.dx - R.perfect.dx) < 8, 'controlled: short but straight');
+  assert.ok(R.overSlice.dx > R.perfect.dx + 15 && R.overHook.dx < R.perfect.dx - 15, 'overswing curves (direction of the needle decides hook vs slice)');
+  assert.ok(R.overSlice.carry > R.perfect.carry, 'overswing goes long');
+  assert.ok(Math.abs(R.overSlice.dx - R.perfect.dx) < 60, 'but a bad swing does not ruin the shot completely');
+});
+
+await test('putts: a perfect stop rolls to the aimed spot', async () => {
+  const [a] = await room(1, { mode: 'mini', course: 'mini', holes: 3 });
+  const h = lastHole(a).hole;
+  const { puttPowerFor } = await import('../shared/physics.js');
+  // aim at a spot 6 yd away along the first cell and compute the target power like the client does
+  const ang = Math.atan2(h.center[1][1] - h.tee.y, h.center[1][0] - h.tee.x);
+  const target = puttPowerFor(h, h.tee, ang, 6);
+  a.got.length = 0;
+  assert.ok((await call(a, 'shot', { club: 'putter', angle: ang, power: target, swing: { pos: target + 0.03, target, dir: 1 } })).ok);
+  await sleep(100);
+  const sh = a.got.find(([e]) => e === 'shot')[1];
+  const d = Math.hypot(sh.pos.x - h.tee.x, sh.pos.y - h.tee.y);
+  assert.equal(sh.meter.grade, 'perfect');
+  assert.ok(Math.abs(d - 6) < 1.2 || sh.result !== 'rest', `stopped ${d.toFixed(1)} yd away (aimed 6)`);
+  a.close();
 });
 
 await test('bad meter values are rejected; shot results reach every player', async () => {
   const [a, b] = await room(2, { mode: 'classic', course: 'mountain', holes: 3 });
-  assert.equal((await call(a, 'shot', { club: 'iron', angle: 0, power: 0.5, timing: 'x', loc: 0 })).ok, false);
+  assert.equal((await call(a, 'shot', { club: 'iron', angle: 0, power: 0.5, swing: { pos: 'x', target: 0.5 } })).ok, false);
   b.got.length = 0;
-  assert.ok((await call(a, 'shot', { club: 'driver', angle: -1.5, power: 0.8, timing: 0, loc: 0 })).ok);
+  assert.ok((await call(a, 'shot', { club: 'driver', angle: -1.5, power: 0.8, swing: { pos: 0.8, target: 0.8, dir: 1 } })).ok);
   await sleep(120);
   const sh = b.got.find(([e]) => e === 'shot')?.[1];
   assert.ok(sh && sh.path.length > 10 && sh.meter, 'everyone gets the same finished flight after the shot');
