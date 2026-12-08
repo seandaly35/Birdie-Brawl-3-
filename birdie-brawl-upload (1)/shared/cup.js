@@ -50,10 +50,10 @@ export const CUP_FORMATS = {
 };
 
 export const CUP_PRESETS = {
-  full: { id: 'full', name: 'Full Cup', blurb: 'Fourball → Foursomes → Scramble → Singles → Closest to Pin → Long Drive', formats: ['fourball', 'foursomes', 'scramble', 'singles', 'ctp', 'longest'] },
+  full: { id: 'full', name: 'Full Cup', blurb: 'Fourball → Foursomes → Scramble → Singles → Long Drive → 🏆 Closest to the Pin finale', formats: ['fourball', 'foursomes', 'scramble', 'singles', 'longest', 'ctp'] },
   classic: { id: 'classic', name: 'Ryder Classic', blurb: 'The four traditional sessions, ending with Singles', formats: ['fourball', 'foursomes', 'scramble', 'singles'] },
   quick: { id: 'quick', name: 'Quick Cup', blurb: 'Three rounds — about 15 minutes', formats: ['fourball', 'foursomes', 'singles'] },
-  chaos: { id: 'chaos', name: 'Chaos Cup', blurb: 'Six random formats incl. Stroke Play & Knockout. Singles always last.', random: true },
+  chaos: { id: 'chaos', name: 'Chaos Cup', blurb: 'Six random formats incl. Stroke Play & Knockout. Singles near the end; Long Drive then Closest to the Pin always close it out.', random: true },
 };
 export const CUP_HOLE_OPTIONS = [1, 2, 3, 5];
 
@@ -62,7 +62,14 @@ export function presetFormats(presetId, rng = Math.random) {
   if (!p.random) return [...p.formats];
   const pool = ['fourball', 'foursomes', 'scramble', 'ctp', 'longest', 'stroke', 'knockout'];
   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-  return [...pool.slice(0, 5), 'singles'];
+  return finaleOrder([...pool.slice(0, 5), 'singles']);
+}
+// The Cup always finishes with the two bonus events: Longest Drive, then the Closest to the Pin finale.
+export function finaleOrder(list) {
+  const rest = list.filter((f) => f !== 'ctp' && f !== 'longest');
+  if (list.includes('longest')) rest.push('longest');
+  if (list.includes('ctp')) rest.push('ctp');
+  return rest;
 }
 
 // "Red 2 UP", "All square", "Red wins 3&2"

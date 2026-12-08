@@ -1,33 +1,88 @@
 // Birdie Brawl — course & hole generation. Courses are generated from fixed
 // seeds, so every room gets the same "real" course each time (great for records),
 // while each theme plays very differently.
-import { mulberry32, inShape, surfaceAt } from './physics.js';
+import { mulberry32, inShape, surfaceAt, reliefGrad } from './physics.js';
+import { genScenic } from './courses-scenic.js';
 
+// greens: stimp (speed), firmness (bounce/release), moisture (spin grab) ranges — rolled per hole.
+// relief: how the greens are shaped (tilt, crowns/hollows, ridges, tiers, steepest allowed break).
 export const COURSES = {
   tropical: {
-    id: 'tropical', name: 'Tropical Paradise', emoji: '🌴', seed: 1101,
+    id: 'tropical', name: 'Tropical Paradise', emoji: '🌴', seed: 1101, level: 2,
     blurb: 'Ocean views, palm trees, lagoons and soft beaches. Breezy.',
     wind: [3, 12], greenDecel: 1.1, greenLabel: 'Bermuda (slow)',
+    greens: { stimp: [9, 10.5], firm: [0.75, 0.95], moist: [0.4, 0.8] },
+    relief: { tilt: [0.4, 1.2], bumps: [1, 2], tier: 0.15, ridge: 0.25, max: 2.0 },
   },
   desert: {
-    id: 'desert', name: 'Desert Dunes', emoji: '🌵', seed: 2202,
+    id: 'desert', name: 'Desert Dunes', emoji: '🌵', seed: 2202, level: 3,
     blurb: 'Island fairways in a sea of sand. Cacti, rocks and lightning-fast greens.',
     wind: [0, 9], greenDecel: 0.78, greenLabel: 'Baked (fast)',
+    greens: { stimp: [12, 13.5], firm: [1.15, 1.35], moist: [0, 0.2] },
+    relief: { tilt: [0.5, 1.4], bumps: [1, 3], tier: 0.3, ridge: 0.3, max: 2.3 },
   },
   mountain: {
-    id: 'mountain', name: 'Mountain Peaks', emoji: '🏔️', seed: 3303,
+    id: 'mountain', name: 'Mountain Peaks', emoji: '🏔️', seed: 3303, level: 3,
     blurb: 'Elevated tees, deep ravines, wild slopes and gusty winds.',
     wind: [5, 16], greenDecel: 1.0, greenLabel: 'Bentgrass (sloped)',
+    greens: { stimp: [10, 11.5], firm: [0.9, 1.1], moist: [0.2, 0.5] },
+    relief: { tilt: [1.0, 2.2], bumps: [2, 3], tier: 0.35, ridge: 0.5, max: 3.0 },
   },
   city: {
-    id: 'city', name: 'City Rooftops', emoji: '🏙️', seed: 4404,
+    id: 'city', name: 'City Rooftops', emoji: '🏙️', seed: 4404, level: 3,
     blurb: 'Hop from roof to roof. Mind the gaps, AC units and delivery drones.',
     wind: [4, 14], greenDecel: 1.0, greenLabel: 'Turf (bouncy)',
+    greens: { stimp: [10.5, 12], firm: [1.05, 1.25], moist: [0.1, 0.3] },
+    relief: { tilt: [0.5, 1.3], bumps: [1, 2], tier: 0.4, ridge: 0.2, max: 2.2 },
   },
   fantasy: {
-    id: 'fantasy', name: 'Fantasy Isles', emoji: '🔮', seed: 5505,
+    id: 'fantasy', name: 'Fantasy Isles', emoji: '🔮', seed: 5505, level: 2,
     blurb: 'Floating islands, jump pads, portals, windmills and ice greens.',
     wind: [0, 10], greenDecel: 1.0, greenLabel: 'Enchanted ice',
+    greens: { stimp: [10, 11], firm: [1.0, 1.2], moist: [0.1, 0.3] },
+    relief: { tilt: [0.3, 0.8], bumps: [1, 1], tier: 0, ridge: 0.2, max: 1.4 },
+  },
+  coastal: {
+    id: 'coastal', name: 'Coastal Cliffs', emoji: '🌊', seed: 7707, level: 4, scenic: true,
+    blurb: 'Clifftop links above the ocean. Elevated tees, pot bunkers, sloping greens and strong sea winds.',
+    wind: [9, 26], greenDecel: 1.0, greenLabel: 'Links fescue',
+    greens: { stimp: [10.5, 12], firm: [1.0, 1.25], moist: [0.2, 0.5] },
+    relief: { tilt: [1.0, 2.0], bumps: [2, 3], tier: 0.3, ridge: 0.55, max: 3.0 },
+  },
+  alpine: {
+    id: 'alpine', name: 'Alpine Summit', emoji: '⛷️', seed: 8808, level: 5, scenic: true,
+    blurb: 'Narrow fairways, rock outcrops, snowfields and elevated greens with false fronts, high in the Alps.',
+    wind: [8, 24], greenDecel: 1.0, greenLabel: 'Mountain bent',
+    greens: { stimp: [9.5, 11], firm: [0.85, 1.05], moist: [0.4, 0.7] },
+    relief: { tilt: [1.0, 1.9], bumps: [1, 3], tier: 0.35, ridge: 0.45, max: 2.8 },
+  },
+  jungle: {
+    id: 'jungle', name: 'Jungle Expedition', emoji: '🦜', seed: 9909, level: 4, scenic: true,
+    blurb: 'Tight fairways through dense jungle. Rivers, waterfalls, quicksand and soft, spinning greens.',
+    wind: [0, 9], greenDecel: 1.0, greenLabel: 'Paspalum (soft)',
+    greens: { stimp: [8.5, 10], firm: [0.7, 0.9], moist: [0.6, 0.95] },
+    relief: { tilt: [0.5, 1.3], bumps: [2, 3], tier: 0.2, ridge: 0.3, hollow: 0.65, max: 2.2 },
+  },
+  canyon: {
+    id: 'canyon', name: 'Desert Canyon', emoji: '🏜️', seed: 1212, level: 4, scenic: true,
+    blurb: 'Huge red mesas, canyon carries, hoodoos and deep bunkers. Baked, lightning-fast greens and desert gales.',
+    wind: [8, 25], greenDecel: 1.0, greenLabel: 'Baked bermuda',
+    greens: { stimp: [12.5, 13.5], firm: [1.2, 1.4], moist: [0, 0.15] },
+    relief: { tilt: [0.6, 1.5], bumps: [1, 2], tier: 0.3, ridge: 0.35, max: 2.4 },
+  },
+  island: {
+    id: 'island', name: 'Island Paradise', emoji: '🏝️', seed: 1313, level: 3, scenic: true,
+    blurb: 'Hop between islands over turquoise water. Palm trees, beaches, coastal breezes and oddly shaped greens.',
+    wind: [6, 18], greenDecel: 1.0, greenLabel: 'Seashore paspalum',
+    greens: { stimp: [10, 11.5], firm: [0.85, 1.05], moist: [0.3, 0.6] },
+    relief: { tilt: [0.6, 1.5], bumps: [1, 2], tier: 0.2, ridge: 0.45, max: 2.4 },
+  },
+  championship: {
+    id: 'championship', name: 'The Championship Course', emoji: '🏆', seed: 1414, level: 5, scenic: true,
+    blurb: 'A classic major-championship test: striped fairways, strategic bunkers, deep rough and multi-tier greens. Brutal finish.',
+    wind: [3, 14], greenDecel: 1.0, greenLabel: 'Championship bent',
+    greens: { stimp: [11.5, 13], firm: [1.05, 1.3], moist: [0.1, 0.35] },
+    relief: { tilt: [0.7, 1.5], bumps: [1, 2], tier: 0.95, tier2: 0.45, ridge: 0.5, max: 3.0 },
   },
   mini: {
     id: 'mini', name: 'Mini Mayhem', emoji: '🎡', seed: 6606, mini: true,
@@ -35,11 +90,19 @@ export const COURSES = {
     wind: [0, 0], greenDecel: 1, greenLabel: 'Carpet',
   },
 };
-export const FULL_COURSES = ['tropical', 'desert', 'mountain', 'city', 'fantasy'];
+export const FULL_COURSES = ['tropical', 'desert', 'mountain', 'city', 'fantasy', 'coastal', 'alpine', 'jungle', 'canyon', 'island', 'championship'];
+export const NEW_COURSES = ['coastal', 'alpine', 'jungle', 'canyon', 'island', 'championship'];
+// Mid-range conditions (the server re-rolls them per hole so every round feels a bit different)
+export function midConditions(courseId) {
+  const g = COURSES[courseId]?.greens; if (!g) return null;
+  const m = (r) => Math.round(((r[0] + r[1]) / 2) * 100) / 100;
+  return { stimp: m(g.stimp), firm: m(g.firm), moist: m(g.moist) };
+}
+export function greenDecelFor(c) { return Math.round((11 / (c.stimp * (1 - 0.1 * c.moist))) * 1000) / 1000; }
 
 export const MODES = {
   classic: { id: 'classic', name: 'Classic Golf', emoji: '⛳', blurb: 'Stroke play. Lowest total wins.', holes: [3, 6, 9, 18], def: 9 },
-  battle:  { id: 'battle',  name: 'Battle Mode',  emoji: '⚔️', blurb: 'Race to hole out. Points by finish order, power-ups for whoever is behind, double points on the last hole.', holes: [3, 5, 9], def: 5 },
+  battle:  { id: 'battle',  name: 'Battle Mode',  emoji: '⚔️', blurb: 'Race to hole out. Points by finish order, double points on the last hole.', holes: [3, 5, 9], def: 5 },
   ctp:     { id: 'ctp',     name: 'Closest to the Pin', emoji: '🎯', blurb: 'One shot per round. Closest to the cup scores big.', holes: [3, 5, 9], def: 5, label: 'Rounds' },
   longest: { id: 'longest', name: 'Longest Drive', emoji: '💥', blurb: 'One mighty drive per round. Stay in bounds! Best drive wins.', holes: [3, 5], def: 3, label: 'Rounds' },
   cup:     { id: 'cup',     name: 'The Birdie Cup', emoji: '🏆', blurb: 'Ryder Cup-style team battle: random Red vs Blue teams, a different format every round.', holes: [1, 2, 3, 5], def: 2, label: 'Holes per round', team: true },
@@ -110,6 +173,56 @@ function distToCenter(pts, x, y) {
   }
   return best;
 }
+
+// ---------- green contours ----------
+// Builds a believable green: overall tilt, crowns & hollows, ridges/swales and tiers, then scales
+// it so the steepest putt-able spot matches the course's style. Uses its own seed so adding it
+// never moves the rest of an existing hole.
+const r2c = (v) => Math.round(v * 100) / 100;
+export function makeRelief(seed, G, st) {
+  const { R, RI, chance } = mk(seed);
+  const c = Math.cos(G.rot), sn = Math.sin(G.rot);
+  const P = (fu, fv) => { const lx = fu * G.rx, ly = fv * G.ry; return [G.x + lx * c - ly * sn, G.y + lx * sn + ly * c]; };
+  const Rm = Math.max(G.rx, G.ry);
+  const ta = R(0, Math.PI * 2), tm = R(st.tilt[0], st.tilt[1]);
+  const rel = { x: r1(G.x), y: r1(G.y), rx: r1(G.rx), ry: r1(G.ry), rot: r2c(G.rot), t: [Math.cos(ta) * tm, Math.sin(ta) * tm], f: [] };
+  if (chance(st.tier || 0)) {
+    const [x, y] = P(R(-0.3, 0.3), R(-0.3, 0.3));
+    rel.f.push(['t', x, y, R(1.3, 2.3), 0, R(5, 10), R(0, Math.PI * 2)]);
+    if (chance(st.tier2 || 0)) { const [x2, y2] = P(R(-0.5, 0.5), R(-0.5, 0.5)); rel.f.push(['t', x2, y2, R(1.4, 2.2), 0, R(4, 8), R(0, Math.PI * 2)]); }
+  }
+  if (chance(st.ridge || 0)) { const [x, y] = P(R(-0.3, 0.3), R(-0.3, 0.3)); rel.f.push(['r', x, y, R(1.8, 3), R(Rm * 0.5, Rm * 1.1), R(3, 6) * (chance(0.65) ? 1 : -1), R(0, Math.PI * 2)]); }
+  const nb = RI(st.bumps[0], st.bumps[1]);
+  for (let i = 0; i < nb; i++) { const [x, y] = P(R(-0.75, 0.75), R(-0.75, 0.75)); rel.f.push(['b', x, y, R(3, 6.5), 0, R(2, 6) * (chance(st.hollow ?? 0.4) ? -1 : 1), 0]); }
+  // scale so the steepest spot on the putting surface matches the course style
+  const sample = () => {
+    let mx = 0;
+    for (let u = -0.85; u <= 0.85; u += 0.1) for (let v = -0.85; v <= 0.85; v += 0.1) {
+      if (u * u + v * v > 0.72) continue;
+      const [x, y] = P(u, v); const g = reliefGrad(rel, x, y); mx = Math.max(mx, Math.hypot(g.gx, g.gy));
+    }
+    return mx;
+  };
+  const mx = sample();
+  const k = mx > st.max ? st.max / mx : mx < st.max * 0.55 ? (st.max * 0.65) / Math.max(0.1, mx) : 1;
+  rel.t = rel.t.map((v) => r2c(v * k));
+  rel.f = rel.f.map((f) => [f[0], r1(f[1]), r1(f[2]), r2c(f[3]), r2c(f[4]), r2c(f[5] * k), r2c(f[6])]);
+  return rel;
+}
+// Pins go on the flatter parts of the green (like real hole locations)
+export function placePin(seed, G, rel, maxSlope) {
+  const { R } = mk(seed);
+  const c = Math.cos(G.rot), sn = Math.sin(G.rot);
+  for (let i = 0; i < 60; i++) {
+    const a = R(0, Math.PI * 2), rr = R(0, 0.62), lx = Math.cos(a) * G.rx * rr, ly = Math.sin(a) * G.ry * rr;
+    const x = G.x + lx * c - ly * sn, y = G.y + lx * sn + ly * c;
+    const g = reliefGrad(rel, x, y);
+    if (Math.hypot(g.gx, g.gy) < maxSlope * (i < 40 ? 0.45 : 0.7)) return { x: r1(x), y: r1(y) };
+  }
+  return { x: r1(G.x), y: r1(G.y) };
+}
+// shared toolkit handed to the scenic-course generators
+export const KIT = { mk, buildCenter, along, pathShape, distToCenter, clamp, r1, makeRelief, placePin, midConditions, greenDecelFor };
 
 // ---------- standard (full-size) holes ----------
 function genStandard(themeId, par, seed, idx, opts = {}) {
@@ -326,8 +439,11 @@ function genStandard(themeId, par, seed, idx, opts = {}) {
   hole.greenShape = { x: green.x, y: green.y, rx: greenRx, ry: greenRy, rot: greenRot };
 
   // green slope (break)
-  const gs = themeId === 'mountain' ? R(1.4, 3.2) : R(0.4, 2.0), ga = R(0, Math.PI * 2);
-  hole.slopes.push({ g: 'ellipse', x: r1(green.x), y: r1(green.y), rx: r1(greenRx + 4), ry: r1(greenRy + 4), rot: r1(greenRot), sx: r1(Math.cos(ga) * gs), sy: r1(Math.sin(ga) * gs), green: true });
+  R(0, 1); R(0, 1); // (old single-tilt green slope draws — kept so the rest of the hole stays identical)
+  const GS = { x: green.x, y: green.y, rx: greenRx, ry: greenRy, rot: greenRot };
+  hole.relief = makeRelief(seed * 7 + 13, GS, th.relief);
+  hole.pin = placePin(seed * 11 + 5, GS, hole.relief, th.relief.max);
+  hole.cond = midConditions(themeId); hole.greenDecel = greenDecelFor(hole.cond);
   // fairway slopes / mounds
   const nSl = themeId === 'mountain' ? RI(3, 5) : themeId === 'fantasy' || themeId === 'city' ? 0 : RI(0, 2);
   for (let i = 0; i < nSl && par > 3; i++) {
@@ -404,7 +520,7 @@ function genStandard(themeId, par, seed, idx, opts = {}) {
   if (themeId === 'fantasy') {
     hole.movers.push({ type: 'spinner', kind: 'windmill', x: r1(nearGreen.x), y: r1(nearGreen.y), len: 9, n: 4, w: 1, h: 6, speed: (chance(0.5) ? 1 : -1) * R(0.8, 1.3), a0: R(0, 3) });
     const p = along(C, total * 0.5);
-    hole.movers.push({ type: 'orbit', kind: 'ufo', r: 3, h: 40, cx: r1(p.x), cy: r1(p.y), R: R(18, 30), speed: R(0.4, 0.7), a0: R(0, 6) });
+    hole.movers.push({ type: 'orbit', kind: 'ufo', r: 3, h: 40, cx: r1(p.x), cy: r1(p.y), R: R(18, 30), speed: R(0.4, 0.7), a0: R(0, 6), deco: true }); // scenery only
   }
 
   // --- elevation & wind ---
@@ -427,16 +543,16 @@ function genDriveRange(themeId, seed, round) {
   const hole = {
     id: `${themeId}-drive-${round}`, theme: themeId, name: 'Long Drive Range', num: round + 1, par: 0, drive: true,
     w: W, h: H, base: voidBase ? 'void' : 'oob', shapes: [], slopes: [], trees: [], walls: [], boxes: [], bumpers: [], movers: [], pads: [], portals: [], decor: [],
-    tee, pin: { x: W / 2, y: -1000 }, greenDecel: 1, cupR: 0.1, elev: themeId === 'mountain' ? 14 : 0, yards: 0,
+    tee, pin: { x: W / 2, y: -1000 }, greenDecel: 1, cupR: 0.1, elev: themeId === 'mountain' || themeId === 'alpine' || themeId === 'coastal' ? 14 : 0, yards: 0, scenery: [],
   };
-  const grid = { tropical: 'rough', desert: 'waste', mountain: 'rough', city: 'roof', fantasy: 'rough' }[themeId];
+  const grid = { tropical: 'rough', desert: 'waste', mountain: 'rough', city: 'roof', fantasy: 'rough', canyon: 'waste', championship: 'rough' }[themeId] || 'rough';
   hole.shapes.push({ s: grid, g: 'rect', x: 40, y: 10, w: W - 80, h: H - 10, kind: voidBase ? 'island' : undefined });
   hole.shapes.push({ s: 'fairway', g: 'path', pts: [[W / 2, H - 60, 46], [W / 2, H / 2, 52], [W / 2, 30, 58]] });
   if (themeId === 'tropical') hole.shapes.push({ s: 'water', g: 'ellipse', x: W / 2 + R(-30, 30), y: 150, rx: 26, ry: 14, rot: 0, kind: 'lagoon' });
   if (themeId === 'desert') hole.shapes.push({ s: 'sand', g: 'ellipse', x: W / 2 + R(-25, 25), y: 170, rx: 14, ry: 8, rot: 0 });
   hole.shapes.push({ s: 'tee', g: 'rect', x: tee.x - 9, y: tee.y - 6, w: 18, h: 12, tee: true });
   hole.markers = true;
-  const tk = { tropical: 'palm', desert: 'cactus', mountain: 'pine', fantasy: 'crystal' }[themeId];
+  const tk = { tropical: 'palm', desert: 'cactus', mountain: 'pine', fantasy: 'crystal', coastal: 'cypress', alpine: 'fir', jungle: 'jungle', canyon: 'saguaro', island: 'palm', championship: 'oak' }[themeId];
   if (tk) for (let y = 60; y < H - 60; y += 34) {
     hole.trees.push({ x: 52 + R(-4, 4), y: y + R(-6, 6), r: tk === 'cactus' ? 2.2 : 4.6, h: 14, kind: tk });
     hole.trees.push({ x: W - 52 + R(-4, 4), y: y + R(-6, 6), r: tk === 'cactus' ? 2.2 : 4.6, h: 14, kind: tk });
@@ -572,7 +688,7 @@ export function getHole(courseId, index) {
   const key = `${courseId}:${index}`;
   if (cache.has(key)) return cache.get(key);
   const c = COURSES[courseId] || COURSES.tropical;
-  const h = c.mini ? genMini(c.seed * 31 + index * 7919, index) : genStandard(c.id, PARS[index % 18], c.seed * 31 + index * 7919, index);
+  const h = c.mini ? genMini(c.seed * 31 + index * 7919, index) : c.scenic ? genScenic(c.id, index, c.seed * 31 + index * 7919, KIT, COURSES) : genStandard(c.id, PARS[index % 18], c.seed * 31 + index * 7919, index);
   cache.set(key, h);
   return h;
 }
@@ -582,6 +698,7 @@ export function getCTPHole(courseId, round) {
   const c = COURSES[courseId] || COURSES.tropical;
   let h;
   if (c.mini) h = genMini(c.seed * 13 + round * 3571 + 5, 4 + (round % 5));
+  else if (c.scenic) h = genScenic(c.id, round, c.seed * 17 + round * 104729, KIT, COURSES, 3);
   else h = genStandard(c.id, 3, c.seed * 17 + round * 104729, round);
   h = { ...h, id: `${courseId}-ctp-${round}`, num: round + 1, ctp: true };
   cache.set(key, h);
@@ -596,6 +713,7 @@ export function getDriveHole(courseId, round) {
   return h;
 }
 export function totalPar(courseId, n) {
+  // (uses each course's own par sequence)
   let p = 0;
   for (let i = 0; i < n; i++) p += getHole(courseId, i).par;
   return p;

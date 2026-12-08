@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import { getHole, getCTPHole, getDriveHole, FULL_COURSES, COURSES } from '../shared/courses.js';
 import { surfaceAt, SURF } from '../shared/physics.js';
-import { CUP_FORMATS, CUP_PRESETS, CUP_NAME, TEAMS, presetFormats, matchStatus } from '../shared/cup.js';
+import { CUP_FORMATS, CUP_PRESETS, CUP_NAME, TEAMS, presetFormats, matchStatus, finaleOrder } from '../shared/cup.js';
 
 const FAST = process.env.BB_FAST === '1';
 const REVEAL_MS = FAST ? 250 : 10_500;
@@ -11,7 +11,6 @@ const ROUND_END_MS = FAST ? 250 : 9_000;
 const CHOOSE_MS = FAST ? 400 : 15_000;
 const TURN_MS = FAST ? 1_500 : 45_000; // shot clock for whoever the team is waiting on
 const PLAYOFF_MAX = 6;
-const CUP_POWERUPS = ['mega', 'laser', 'magnet'];
 
 const shuffle = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const key = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
@@ -22,7 +21,7 @@ export class Cup {
     this.room = room;
     const s = room.settings;
     this.preset = CUP_PRESETS[s.cupFormat] ? s.cupFormat : 'full';
-    this.formats = Array.isArray(s.formats) && s.formats.length ? s.formats.filter((f) => CUP_FORMATS[f]) : presetFormats(this.preset, () => crypto.randomInt(1e6) / 1e6);
+    this.formats = finaleOrder(Array.isArray(s.formats) && s.formats.length ? s.formats.filter((f) => CUP_FORMATS[f]) : presetFormats(this.preset, () => crypto.randomInt(1e6) / 1e6));
     this.holesPerRound = s.holes;
     this.courseMode = s.course; // a course id, or 'rotate'
     this.courseOffset = crypto.randomInt(FULL_COURSES.length);
@@ -144,15 +143,8 @@ export class Cup {
     this.round.status = 'live';
     this.round.matches = this.makeMatches(this.round.format);
     this.round.holeIdx = -1;
-    // comeback: the trailing team gets a power-up each
     const trail = this.points.R < this.points.B ? 'R' : this.points.B < this.points.R ? 'B' : null;
-    const gifts = [];
-    if (trail && !CUP_FORMATS[this.round.format].playoff) {
-      for (const pid of this.teams[trail]) {
-        const p = room.players.get(pid);
-        if (p && !p.powerup) { p.powerup = CUP_POWERUPS[crypto.randomInt(CUP_POWERUPS.length)]; gifts.push({ pid, type: p.powerup }); }
-      }
-    }
+    const gifts = []; // (no power-ups any more — the Cup is decided on skill alone)
     this.sub = 'roundIntro';
     room.phase = 'roundIntro';
     room.holes = this.round.holes;

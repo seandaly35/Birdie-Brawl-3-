@@ -97,7 +97,7 @@ await test('8 players: Full Cup (all 6 formats), partner rotation, match-play po
   const f = bots[0].final;
   assert.equal(f.cup, true);
   const formats = f.rounds.map((r) => r.format);
-  assert.deepEqual(formats.slice(0, 6), ['fourball', 'foursomes', 'scramble', 'singles', 'ctp', 'longest']);
+  assert.deepEqual(formats.slice(0, 6), ['fourball', 'foursomes', 'scramble', 'singles', 'longest', 'ctp']);
   // matches per round: pairs → 2 matches (4v4), singles → 4, team formats → 1. Total 2+2+2+4+1+1 = 12 points
   const expect = { fourball: 2, foursomes: 2, scramble: 2, singles: 4, ctp: 1, longest: 1 };
   for (const r of f.rounds.slice(0, 6)) {

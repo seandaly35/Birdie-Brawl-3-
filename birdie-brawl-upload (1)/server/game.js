@@ -1,7 +1,7 @@
 // Birdie Brawl — authoritative room & match logic.
 import crypto from 'node:crypto';
 import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF, swingEffect, aimDirEffect, windLevel } from '../shared/physics.js';
-import { getHole, getCTPHole, getDriveHole, COURSES, MODES, FULL_COURSES } from '../shared/courses.js';
+import { getHole, getCTPHole, getDriveHole, COURSES, MODES, FULL_COURSES, greenDecelFor } from '../shared/courses.js';
 import { records } from './records.js';
 import { Cup } from './cup.js';
 import { CUP_PRESETS, CUP_FORMATS } from '../shared/cup.js';
@@ -15,7 +15,7 @@ const BUSY_SCALE = FAST ? 0.02 : 1;
 const LOBBY_DROP_MS = 60_000;
 const BATTLE_POINTS = [10, 7, 5, 4, 3, 2, 1, 1];
 const EMOTES = ['👏', '😂', '🔥', '😱', '😎', '🐐', '💩', '🎯', '🤡', '🙏', '😭', '🥶', '🫡', '💀', '🏌️', '🐦'];
-const POWERUPS = ['mega', 'laser', 'magnet', 'mulligan'];
+const POWERUPS = []; // power-ups were removed: the game is pure skill
 const COLORS = ['#ff4757', '#1ec9ff', '#ffd32a', '#2ed573', '#a55eea', '#ff9f1a', '#ff6bcb', '#3f6bff'];
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
@@ -311,10 +311,19 @@ export class Room {
     return { wind: { x: r1(Math.cos(W.dir) * W.spd), y: r1(Math.sin(W.dir) * W.spd) }, gust };
   }
 
+  // Today's green conditions for this hole (speed, firmness, moisture), within the course's range.
+  rollGreens(hole) {
+    const g = COURSES[hole.theme]?.greens;
+    if (!g || hole.mini || hole.drive) return {};
+    const rnd = this.rng, pickR = (r) => Math.round((r[0] + (r[1] - r[0]) * rnd()) * 100) / 100;
+    const cond = { stimp: Math.round(pickR(g.stimp) * 10) / 10, firm: pickR(g.firm), moist: pickR(g.moist) };
+    return { cond, greenDecel: greenDecelFor(cond) };
+  }
+
   beginHole(hole, idx, count, limit, extra = {}) {
     this.clearTimers();
     this._endPending = false;
-    hole = { ...hole, ...this.rollWind(hole) }; // per-room copy: course holes are shared & cached
+    hole = { ...hole, ...this.rollWind(hole), ...this.rollGreens(hole) }; // per-room copy: course holes are shared & cached
     this.hole = hole;
     this.holeIdx = idx;
     this.phase = 'playing';
@@ -339,18 +348,6 @@ export class Room {
     const mode = this.settings.mode;
     const limit = mode === 'battle' ? 100_000 : mode === 'ctp' || mode === 'longest' ? 45_000 : this.hole.mini ? 150_000 : 240_000;
     for (const p of this.playersList()) { this.placeBall(p); p.ball.lie = surfaceAt(this.hole, p.ball.x, p.ball.y); }
-    // Battle comeback power-ups for whoever is behind
-    if (mode === 'battle' && this.holeIdx > 0) {
-      const ps = this.playersList();
-      const lead = Math.max(...ps.map((p) => p.points));
-      const sorted = [...ps].sort((a, b) => a.points - b.points);
-      sorted.slice(0, Math.max(1, Math.floor(ps.length / 2))).forEach((p) => {
-        if (p.points < lead && !p.powerup) {
-          p.powerup = POWERUPS[Math.floor(this.rng() * POWERUPS.length)];
-          this.emit('powerup', { pid: p.id, type: p.powerup });
-        }
-      });
-    }
     this.beginHole(this.hole, this.holeIdx, this.holes.length, limit, { double: mode === 'battle' && this.holeIdx === this.holes.length - 1 });
   }
 
@@ -372,15 +369,7 @@ export class Room {
     if (h.drive && club !== 'driver' && club !== 'wood') club = 'driver';
 
     const opts = { t0: (t - this.holeStart) / 1000, rng: this.rng, isTee: p.ball.strokes === 0 };
-    let used = null;
-    if (data.usePowerup && p.powerup && (p.powerup === 'mega' || p.powerup === 'laser')) {
-      used = p.powerup;
-      if (used === 'mega') opts.powerMult = 1.3;
-      if (used === 'laser') opts.noError = true;
-      p.powerup = null;
-    }
-    if (data.usePowerup && p.powerup === 'magnet') { p.ball.magnet = true; used = 'magnet'; p.powerup = null; }
-    if (p.ball.magnet) opts.cupMult = 2.4;
+    const used = null; // no power-ups or boosts: every shot is pure skill
 
     // One-tap swing meter: the shot is computed here from where the player stopped the needle (no dice rolls)
     let meter = null;
@@ -478,17 +467,7 @@ export class Room {
     return null;
   }
 
-  mulligan(pid) {
-    const p = this.players.get(pid);
-    if (!p || this.phase !== 'playing' || p.powerup !== 'mulligan' || !p.prev || p.ball.done) return 'No mulligan available.';
-    if (now() < p.ball.busyUntil) return 'Wait for the ball to stop.';
-    Object.assign(p.ball, { x: p.prev.x, y: p.prev.y, strokes: p.prev.strokes, lie: p.prev.lie });
-    p.prev = null; p.powerup = null;
-    this.emit('mulligan', { pid, pos: { x: p.ball.x, y: p.ball.y }, strokes: p.ball.strokes });
-    this.sysChat(`🔁 ${p.name} used a Mulligan!`);
-    this.broadcastState();
-    return null;
-  }
+  mulligan() { return 'Mulligans and power-ups have been removed.'; }
 
   checkHoleDone() {
     if (this.phase !== 'playing') return;

@@ -35,6 +35,11 @@ export const SURF = {
   rock:    { name: 'Rocks',       roll: 7,   bounce: 0.62, keep: 0.7, lie: 0.9,  err: 2 },
   roof:    { name: 'Rooftop',     roll: 10,  bounce: 0.5,  keep: 0.5,  lie: 0.95, err: 0.5 },
   bridge:  { name: 'Bridge',      roll: 8,   bounce: 0.45, keep: 0.5,  lie: 0.95, err: 0.5 },
+  pot:     { name: 'Pot Bunker',  roll: 70,  bounce: 0.01, keep: 0.03, lie: 0.55, err: 3,   wedgeLie: 0.85 },
+  snow:    { name: 'Snow',        roll: 30,  bounce: 0.06, keep: 0.15, lie: 0.72, err: 1.8 },
+  mud:     { name: 'Quicksand',   roll: 90,  bounce: 0,    keep: 0.02, lie: 0.55, err: 2.6, wedgeLie: 0.75 },
+  deep:    { name: 'Deep Rough',  roll: 32,  bounce: 0.14, keep: 0.16, lie: 0.66, err: 2.6 },
+  redrock: { name: 'Canyon Rock', hazard: 'oob' },
   water:   { name: 'Water',       hazard: 'water' },
   oob:     { name: 'Out of Bounds', hazard: 'oob' },
   void:    { name: 'The Void',    hazard: 'oob' },
@@ -97,8 +102,18 @@ export function windPeak(hole) {
 // ---------- green landings ----------
 // How firm each course's greens play (firm = more bounce & release, soft = checks up)
 export const GREEN_FIRM = { tropical: 0.85, desert: 1.25, mountain: 1.0, city: 1.15, fantasy: 1.1, mini: 1 };
+// Describe a green's conditions for the HUD (speed = stimp, firmness, moisture)
+export function greenWords(c) {
+  if (!c) return null;
+  const sp = c.stimp >= 13 ? 'Lightning' : c.stimp >= 11.5 ? 'Fast' : c.stimp >= 9.5 ? 'Medium' : 'Slow';
+  const fm = c.firm >= 1.2 ? 'Firm' : c.firm >= 0.95 ? 'Medium-firm' : c.firm >= 0.8 ? 'Receptive' : 'Soft';
+  const ms = c.moist >= 0.65 ? 'Wet' : c.moist >= 0.35 ? 'Damp' : 'Dry';
+  return { speed: sp, firm: fm, moist: ms };
+}
 // backspin each club puts on the ball (wedges grab, drivers release)
-export const SPIN = { driver: 0.15, wood: 0.25, iron: 0.5, wedge: 0.9, chip: 0.6, putter: 0 };
+export const SPIN = { driver: 0.15, wood: 0.25, iron: 0.5, wedge: 0.9, chip: 0.2, putter: 0 };
+// low-flighted clubs skid and release after landing (bump-and-run chips most of all)
+export const RELEASE = { driver: 1, wood: 1, iron: 1, wedge: 1, chip: 1.6, putter: 1 };
 
 // ---------- geometry ----------
 function distToSeg(px, py, x1, y1, x2, y2) {
@@ -151,7 +166,53 @@ export function surfaceAt(hole, x, y) {
 export function slopeAt(hole, x, y) {
   let sx = 0, sy = 0;
   if (hole.slopes) for (const z of hole.slopes) if (inShape(z, x, y)) { sx += z.sx; sy += z.sy; }
+  if (hole.relief) { const g = reliefGrad(hole.relief, x, y); sx -= g.gx; sy -= g.gy; }
   return { sx, sy };
+}
+
+// ---------- green contours ----------
+// A green's shape is a smooth height map: an overall tilt plus crowns/hollows ('b'), ridges and
+// swales ('r') and tiers ('t'). The ball accelerates downhill: slope = -∇height (yd/s²).
+// Server and every client evaluate the same function, so everyone sees the same breaks.
+//   relief = { x, y, rx, ry, rot, t:[tx,ty], f:[[kind, x, y, s1, s2, amp, ang], …] }
+function reliefLocal(R, x, y) {
+  const dx = x - R.x, dy = y - R.y, c = Math.cos(-R.rot || 0), s = Math.sin(-R.rot || 0);
+  const lx = dx * c - dy * s, ly = dx * s + dy * c;
+  return { dx, dy, e: Math.hypot(lx / (R.rx + 5), ly / (R.ry + 5)) }; // e < 1: on the green / fringe
+}
+export function reliefHeight(R, x, y) {
+  const { dx, dy, e } = reliefLocal(R, x, y);
+  if (e > 1.15) return null;
+  let h = -(R.t[0] * dx + R.t[1] * dy);
+  for (const f of R.f) h += featH(f, x, y).h;
+  return h;
+}
+function featH(f, x, y) {
+  const [k, fx, fy, s1, s2, amp, ang] = f;
+  const dx = x - fx, dy = y - fy;
+  if (k === 'b') { // round crown (+) or hollow (-)
+    const q = Math.exp(-(dx * dx + dy * dy) / (2 * s1 * s1));
+    return { h: amp * q, gx: -amp * q * dx / (s1 * s1), gy: -amp * q * dy / (s1 * s1) };
+  }
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+  const u = dx * ca + dy * sa, v = -dx * sa + dy * ca; // u: across, v: along
+  if (k === 'r') { // ridge (+) / swale (-), long axis along v
+    const q = Math.exp(-(u * u) / (2 * s1 * s1) - (v * v) / (2 * s2 * s2));
+    const du = -u / (s1 * s1), dv = -v / (s2 * s2);
+    return { h: amp * q, gx: amp * q * (du * ca - dv * sa), gy: amp * q * (du * sa + dv * ca) };
+  }
+  // 't' tier: smooth step of height amp across u (upper tier where u > 0)
+  const z = Math.max(-30, Math.min(30, u / s1)), sg = 1 / (1 + Math.exp(-z));
+  const d = amp * sg * (1 - sg) / s1;
+  return { h: amp * sg, gx: d * ca, gy: d * sa };
+}
+export function reliefGrad(R, x, y) {
+  const { e } = reliefLocal(R, x, y);
+  if (e >= 1.1) return { gx: 0, gy: 0 };
+  let gx = -R.t[0], gy = -R.t[1];
+  for (const f of R.f) { const g = featH(f, x, y); gx += g.gx; gy += g.gy; }
+  const w = e < 0.85 ? 1 : (1.1 - e) / 0.25; // fades out across the fringe
+  return { gx: gx * w, gy: gy * w };
 }
 
 export function surfRoll(hole, surfId) {
@@ -402,9 +463,14 @@ export function simulateShot(hole, start, shot, opts = {}) {
   const windK = WIND_K * (WIND.CLUB[club.id] ?? 1);
   const isPutt = club.id === 'putter';
   // green-landing inputs: backspin (club × strike × lie) and how firm this course's greens are
-  const lieSpin = { rough: 0.5, sand: 0.75, waste: 0.6, beach: 0.6 }[startSurf] ?? 1;
+  const lieSpin = { rough: 0.5, sand: 0.75, waste: 0.6, beach: 0.6, deep: 0.35, pot: 0.7, snow: 0.55, mud: 0.4 }[startSurf] ?? 1;
   const spin = (SPIN[club.id] ?? 0.4) * lieSpin * (opts.spinMult || 1);
-  const firm = (hole.greenFirm ?? GREEN_FIRM[hole.theme] ?? 1);
+  let spinLeft = spin;                           // backspin is mostly used up by the first bite
+  const cond = hole.cond || {};
+  const firm = cond.firm ?? hole.greenFirm ?? GREEN_FIRM[hole.theme] ?? 1;
+  const moist = cond.moist ?? 0.3;
+  const greenFast = 1 / (hole.greenDecel || 1);  // > 1 on quick greens
+  let apex = 0, greenLand = null;
   const clampG = (v) => Math.max(-2.2, Math.min(2.2, v));
 
   const path = [[r2(b.x), r2(b.y), r2(b.z)]];
@@ -436,7 +502,7 @@ export function simulateShot(hole, start, shot, opts = {}) {
     for (const bx of boxes) if (z < bx.h && collideBox(b, bx.x, bx.y, bx.hw, bx.hh, 0.5)) ev('box', { kind: bx.kind });
     for (const bp of bumpers) if (z < (bp.h || 1.5) && collideCircle(b, bp.x, bp.y, bp.r, bp.rest || 1.25)) ev('bumper', { kind: bp.kind });
     for (const m of movers) {
-      if (z >= (m.h || 1.5)) continue;
+      if (m.deco || z >= (m.h || 1.5)) continue; // scenery-only flyers never touch the ball
       const st = moverState(m, t0 + t);
       let hit = false;
       if (m.type === 'spinner') {
@@ -465,6 +531,7 @@ export function simulateShot(hole, start, shot, opts = {}) {
         const hv = Math.hypot(b.vx, b.vy) || 1;
         b.vx += (-b.vy / hv) * curveA * SIM_DT; b.vy += (b.vx / hv) * curveA * SIM_DT;
       }
+      if (b.z > apex) apex = b.z;
       const w = windAt(hole, t0 + t); // gusts keep changing while the ball is in the air
       b.vx += w.x * windK * SIM_DT; b.vy += w.y * windK * SIM_DT; b.vz -= GRAVITY * SIM_DT;
       b.x += b.vx * SIM_DT; b.y += b.vy * SIM_DT; b.z += b.vz * SIM_DT;
@@ -481,26 +548,39 @@ export function simulateShot(hole, start, shot, opts = {}) {
         // steeper landings check up more (wedges stop, drivers release)
         const sinA = -b.vz / Math.hypot(hs, b.vz);
         if (s.green && !isPutt && hs > 0.5) {
-          // ---- dynamic green landing: speed, angle, spin, firmness, slope + a touch of nature ----
+          // ---- green landing: speed, angle, height, spin, firmness, moisture, speed, slope, wind ----
           const ux = b.vx / hs, uy = b.vy / hs;
           const sl = slopeAt(hole, b.x, b.y);
           const along = sl.sx * ux + sl.sy * uy;      // + = landing on a downslope (runs away)
           const cross = -sl.sx * uy + sl.sy * ux;     // + = slope falls to the right
           const n1 = clampG(gauss(rng)), n2 = clampG(gauss(rng)), n3 = clampG(gauss(rng));
-          const grab = Math.min(1.2, (spin * (0.55 + 0.8 * sinA)) / firm);   // how hard the spin bites
-          let keep = s.keep * (1 - 0.55 * sinA) * Math.pow(firm, 0.7) * (1 - 0.45 * grab) * (1 + 0.07 * along) * (1 + 0.12 * n1) * (opts.rollMult || 1);
-          let kind = 'land';
-          if (n2 > 1.25) { keep *= 1.3; kind = 'release'; }            // hot spot: skips forward
-          else if (n2 < -1.25 && grab > 0.25) { keep *= 0.55; kind = 'check'; } // bites and checks up
-          keep = Math.max(0.04, Math.min(0.92, keep));
-          const kick = (0.03 * cross + 0.035 * n3) * Math.min(1, hs / 25);   // little kick off the slope
-          if (Math.abs(kick) > 0.06 && kind === 'land') kind = 'kick';
+          const feff = firm * (1 - 0.3 * moist);       // wet greens play softer
+          const wl = windAt(hole, t0 + t), head = -(wl.x * ux + wl.y * uy); // into-wind shots land steeper & spin more
+          const hgt = Math.max(0.4, Math.min(1.5, apex / 18));
+          const grab = Math.max(0, Math.min(1.5, (spinLeft * (0.4 + 0.9 * sinA) * (0.75 + 0.3 * hgt) * (1 + 0.35 * moist) * (1 + 0.01 * head)) / feff));
+          let keep = s.keep * (1 - 0.55 * sinA) * Math.pow(feff, 0.7) * (1 - 0.5 * Math.min(1, grab)) * (1 + 0.08 * along) * Math.pow(greenFast, 0.35) * (RELEASE[club.id] ?? 1) * (1 + 0.1 * n1) * (opts.rollMult || 1);
+          let bounce = s.bounce * feff * (1 + 0.12 * n3) * (1 - 0.35 * Math.min(1, grab)) * (1 - 0.05 * along) * (0.8 + 0.4 * (1 - sinA));
+          const kick = (0.06 * cross + 0.03 * n3) * Math.min(1, hs / 25);
+          let kind = null;
+          if (!greenLand) greenLand = { x: b.x, y: b.y, ux, uy };
+          if (grab > 1.0 && sinA > 0.6 && hs < 50 && n2 > -1.1) {
+            // big backspin on a steep landing: it bites and zips back toward you
+            const back = Math.min(7, (grab - 0.95) * hs * 0.33 * (1 + 0.12 * n1) * (1 - 0.08 * along));
+            keep = -back / hs; bounce *= 0.55; kind = 'spinback';
+          } else {
+            if (n2 > 1.3) { keep *= 1.25; kind = 'release'; }              // hot, firm spot: skips forward
+            else if (n2 < -1.3 && grab > 0.3) { keep *= 0.6; kind = 'bite'; } // soft spot: bites
+          }
+          keep = kind === 'spinback' ? keep : Math.max(0.03, Math.min(0.92, keep));
+          bounce = Math.max(0.04, bounce);
           const c = Math.cos(kick), sn = Math.sin(kick);
           const vx = b.vx * c - b.vy * sn, vy = b.vx * sn + b.vy * c;
-          const bounce = Math.max(0.05, s.bounce * firm * (1 + 0.15 * n3) * (1 - 0.3 * Math.min(1, grab)) * (1 - 0.04 * along));
+          const out = Math.abs(keep * hs), hop = -b.vz * bounce;
+          if (!kind) kind = out < 2.5 ? 'hold' : grab > 0.85 && out < 7 ? 'check' : Math.abs(kick) > 0.07 ? 'kick' : hop > 5 && out > 9 ? 'hop' : out > 15 ? 'release' : 'land';
           ev('land', { surf: sId, v: r2(-b.vz), green: kind, side: kick > 0 ? 1 : -1 });
-          b.vz = -b.vz * bounce;
+          b.vz = hop;
           b.vx = vx * keep; b.vy = vy * keep;
+          spinLeft *= 0.25;
         } else {
           ev('land', { surf: sId, v: r2(-b.vz) });
           const keep = Math.min(0.95, s.keep * (1 - 0.7 * sinA) * (opts.rollMult || 1));
@@ -581,6 +661,9 @@ export function simulateShot(hole, start, shot, opts = {}) {
     if (step % SAMPLE_EVERY === 0) path.push([r2(b.x), r2(b.y), r2(b.z)]);
   }
   path.push([r2(b.x), r2(b.y), r2(Math.max(0, b.z))]);
+  if (greenLand && result === 'rest' && !SURF[surfaceAt(hole, b.x, b.y)]?.green && (b.x - greenLand.x) * greenLand.ux + (b.y - greenLand.y) * greenLand.uy > 3) {
+    events.push({ t: r2(t), type: 'green', green: 'through', x: r2(b.x), y: r2(b.y) }); // ran through the back
+  }
   return {
     path, events, result, landing,
     end: { x: r2(b.x), y: r2(b.y) },

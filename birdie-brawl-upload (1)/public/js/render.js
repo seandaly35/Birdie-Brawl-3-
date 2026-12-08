@@ -1,6 +1,7 @@
 // Birdie Brawl — canvas renderer for courses, balls, effects and aim guides.
-import { moverState, BALL_R, GRAVITY, mulberry32, SURF } from '/shared/physics.js';
+import { moverState, BALL_R, GRAVITY, mulberry32, SURF, windAt } from '/shared/physics.js';
 import { shade } from './avatar.js';
+import { SCENIC_PALETTES, EXTRA_SURF_COLORS, drawSceneTree, drawLandmark, drawBackdrop, GreenReader, Sky } from './scenery.js';
 
 const TAU = Math.PI * 2;
 const Z_LIFT = 0.38; // how far up the screen a ball in the air is drawn per yard of height
@@ -13,6 +14,8 @@ const PALETTES = {
   fantasy: { rough: '#62cf86', fairway: '#8df0a2', green: '#c4f4ff', fringe: '#a6f0c0', tee: '#9cf0a8', sand: '#ffe3f1', beach: '#ffe3f1', water: '#6fe0ff', deep: '#3bb6ff', waste: '#ccc', rock: '#9a86c8', bridge: '#b07a42', oob: '#2a1a55', void: '#2a1a55', bg: '#2a1a55' },
   mini: { rough: '#2f8f46', fairway: '#36c06a', green: '#19c37d', fringe: '#19c37d', tee: '#ffffff', sand: '#f7df9e', water: '#38c8ff', deep: '#1a98e0', carpet: '#19c37d', oob: '#2b7a3d', void: '#123', bg: '#2b7a3d' },
 };
+
+Object.assign(PALETTES, SCENIC_PALETTES);
 
 function rngFor(str) { let h = 2166136261; for (const c of str) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return mulberry32(h >>> 0); }
 
@@ -47,6 +50,9 @@ export class Renderer {
     this.treeShake = new Map();
     this.w = 0; this.h = 0; this.dpr = 1;
     this.safeTop = 0; this.safeBottom = 0;
+    this.greenReader = new GreenReader();
+    this.sky = new Sky();
+    this.greenRead = false; // full green-reading overlay (arrows, highs & lows) — on when zoomed to the green
     initPatterns();
     this.resize();
   }
@@ -59,7 +65,8 @@ export class Renderer {
 
   setHole(hole) {
     this.hole = hole;
-    this.pal = { ...PALETTES[hole.theme] || PALETTES.tropical };
+    this.pal = { ...EXTRA_SURF_COLORS, ...(PALETTES[hole.theme] || PALETTES.tropical) };
+    if (this.greenReader.cache?.id !== hole.id) this.greenReader.cache = null;
     if (hole.mini && hole.feltColor) this.pal.carpet = hole.feltColor;
     this.particles = []; this.texts = [];
     const rng = rngFor(hole.id);
@@ -75,8 +82,8 @@ export class Renderer {
   }
 
   // ---------- camera ----------
-  fit(x0, y0, x1, y1, pad = 0.15, maxS = 16, minS = 0.4) {
-    const top = this.thumb ? 2 : 70 + this.safeTop, bottom = this.thumb ? 2 : 130 + this.safeBottom;
+  fit(x0, y0, x1, y1, pad = 0.15, maxS = 16, minS = 0.4, extraBottom = 0) {
+    const top = this.thumb ? 2 : 70 + this.safeTop, bottom = this.thumb ? 2 : 130 + this.safeBottom + extraBottom;
     const vw = this.w * (1 - pad * 2), vh = Math.max(100, (this.h - top - bottom) * (1 - pad));
     const s = Math.max(minS, Math.min(maxS, vw / Math.max(1, x1 - x0), vh / Math.max(1, y1 - y0)));
     const cyScreenOffset = (top - bottom) / 2; // keep content centred in the free area
@@ -162,6 +169,7 @@ export class Renderer {
     ctx.translate(-this.cam.x, -this.cam.y);
     this.view = this.visibleBounds();
     this.drawGround(t);
+    if (!h.mini) this.greenReader.draw(ctx, h, t, s, this.greenRead);
     this.drawSlopes(t);
     this.drawPads(t);
     this.drawWalls();
@@ -173,6 +181,7 @@ export class Renderer {
     for (const b of balls) this.drawBallShadow(b);
     for (const b of balls) if (b.z < 3) this.drawBall(b, t);
     this.drawTrees(t, frame.dt || 0.016);
+    for (const it of h.scenery || []) drawLandmark(ctx, it, t, s);
     this.drawBoxes(t);
     this.drawMovers(t);
     for (const b of balls) if (b.z >= 3) this.drawBall(b, t);
@@ -181,6 +190,7 @@ export class Renderer {
     if (frame.ghostAims) for (const a of frame.ghostAims) this.drawAim(a, t, true);
     if (frame.aim) this.drawAim(frame.aim, t, false);
     this.drawParticles(frame.dt || 0.016);
+    if (!this.thumb) this.sky.draw(ctx, h, t, this.cam, this.view);
     ctx.restore();
     // screen-space overlays
     this._tags = [];
@@ -252,8 +262,8 @@ export class Renderer {
     const b = shapeBounds(s);
     if (id === 'fairway' || id === 'tee' || (id === 'green' && !this.hole.mini) || id === 'fringe') {
       const w = id === 'green' ? 3 : id === 'fringe' ? 2 : 8;
-      ctx.fillStyle = 'rgba(255,255,255,0.07)';
-      const ang = 0.35;
+      ctx.fillStyle = this.hole.theme === 'championship' ? 'rgba(255,255,255,0.13)' : 'rgba(255,255,255,0.07)';
+      const ang = this.hole.theme === 'championship' ? 0.9 : 0.35;
       ctx.save(); ctx.translate((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); ctx.rotate(ang);
       const R = Math.hypot(b[2] - b[0], b[3] - b[1]) / 2 + 5;
       for (let x = -R; x < R; x += w * 2) ctx.fillRect(x, -R, w, R * 2);
@@ -293,11 +303,24 @@ export class Renderer {
       }
       ctx.setLineDash([]);
     }
+    if (id === 'redrock') { // mesas: layered strata with a deep shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(b[0], (b[1] + b[3]) / 2, b[2] - b[0], (b[3] - b[1]) / 2);
+      for (let y = b[1]; y < b[3]; y += 3) { ctx.fillStyle = (Math.floor(y / 3) % 2) ? 'rgba(255,200,150,0.18)' : 'rgba(90,30,10,0.18)'; ctx.fillRect(b[0], y, b[2] - b[0], 1.6); }
+    }
+    if (id === 'pot') { const g = ctx.createRadialGradient((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 0, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, (b[2] - b[0]) / 2); g.addColorStop(0, 'rgba(120,80,20,0.35)'); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); this.patternFill(patterns.grain, b, 0.08, 1); }
+    if (id === 'snow') { ctx.fillStyle = 'rgba(190,215,255,0.35)'; for (let i = 0; i < 10; i++) { ctx.beginPath(); ctx.arc(b[0] + ((i * 13.7) % (b[2] - b[0])), b[1] + ((i * 7.9) % (b[3] - b[1])), 1.6, 0, TAU); ctx.fill(); } }
+    if (id === 'mud') { ctx.fillStyle = 'rgba(40,25,10,0.35)'; ctx.fillRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); for (let i = 0; i < 5; i++) { const ph = (t * 0.7 + i * 0.37) % 1; ctx.strokeStyle = `rgba(200,170,120,${0.6 * (1 - ph)})`; ctx.lineWidth = 0.25; ctx.beginPath(); ctx.arc(b[0] + ((i * 5.3) % (b[2] - b[0])), b[1] + ((i * 3.1) % (b[3] - b[1])), 0.3 + ph * 1.2, 0, TAU); ctx.stroke(); } }
+    if (id === 'deep') this.patternFill(patterns.mottle, b, 0.3, 1);
     if (id === 'rock') { ctx.fillStyle = 'rgba(0,0,0,0.12)'; for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(b[0] + ((i * 7.3) % (b[2] - b[0])), b[1] + ((i * 5.1) % (b[3] - b[1])), 1.2, 0, TAU); ctx.fill(); } }
     ctx.restore();
     // edges
     ctx.lineWidth = Math.max(0.25, 1.2 / this.cam.s);
     if (id === 'sand') { ctx.strokeStyle = 'rgba(160,120,50,0.5)'; ctx.stroke(); }
+    else if (id === 'pot') { ctx.strokeStyle = 'rgba(60,90,30,0.9)'; ctx.lineWidth = Math.max(0.5, 2.4 / this.cam.s); ctx.stroke(); }
+    else if (id === 'redrock') { ctx.strokeStyle = '#7a2e16'; ctx.lineWidth = Math.max(0.5, 2 / this.cam.s); ctx.stroke(); }
+    else if (id === 'water' && s.kind === 'sea') { // surf crashing against the cliffs
+      ctx.strokeStyle = `rgba(255,255,255,${0.55 + 0.25 * Math.sin(t * 2)})`; ctx.lineWidth = Math.max(0.8, 3 / this.cam.s); ctx.setLineDash([4, 3]); ctx.lineDashOffset = -t * 4; ctx.stroke(); ctx.setLineDash([]);
+    }
     else if (id === 'water') { ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = Math.max(0.4, 2 / this.cam.s); ctx.stroke(); }
     else if (id === 'green' || id === 'turf' || id === 'ice') { ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.stroke(); }
     else if (id === 'roof') { ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 0.6; ctx.stroke(); }
@@ -315,7 +338,16 @@ export class Renderer {
   drawGround(t) {
     const { ctx, hole: h, pal, view: v } = this;
     // base texture over the visible area
-    if (h.base !== 'void') {
+    if (h.base === 'water') { // open ocean (Island Paradise)
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 0.5; ctx.setLineDash([3, 7]);
+      for (let y = Math.floor(v.y0 / 6) * 6; y < v.y1; y += 6) { ctx.beginPath(); for (let x = v.x0; x <= v.x1; x += 4) ctx.lineTo(x, y + Math.sin(x * 0.18 + t * 1.6 + y) * 1); ctx.stroke(); }
+      ctx.setLineDash([]);
+      for (const s of h.shapes) if (s.kind === 'isle') { // turquoise shallows around each island
+        const g = ctx.createRadialGradient(s.x, s.y, Math.min(s.rx, s.ry), s.x, s.y, Math.max(s.rx, s.ry) + 16);
+        g.addColorStop(0, 'rgba(160,250,240,0.75)'); g.addColorStop(1, 'rgba(160,250,240,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(s.x, s.y, s.rx + 16, s.ry + 16, s.rot || 0, 0, TAU); ctx.fill();
+      }
+    } else if (h.base !== 'void') {
       const pat = h.base === 'waste' ? patterns.dune : patterns.grass;
       if (h.base !== 'waste') this.patternFill(patterns.mottle, [v.x0, v.y0, v.x1, v.y1], 0.4, 1);
       this.patternFill(pat, [v.x0, v.y0, v.x1, v.y1], h.base === 'waste' ? 0.2 : 0.12, 0.7);
@@ -327,6 +359,7 @@ export class Renderer {
         else if (d.k < 0.25) { ctx.fillStyle = ['#ffffff', '#ffd32a', '#ff9ff3'][Math.floor(d.r * 3)]; ctx.beginPath(); ctx.arc(d.x, d.y, 0.45, 0, TAU); ctx.fill(); }
       }
     }
+    drawBackdrop(ctx, h, v, t);
     // depth for floating islands, rooftops and ravines
     for (const s of h.shapes) {
       if (h.base === 'void' && s.s !== 'void' && (s.kind === 'island' || s.s === 'roof' || s.s === 'tee' || (h.theme === 'fantasy' && s.s === 'rough'))) {
@@ -354,7 +387,8 @@ export class Renderer {
         ctx.beginPath(); shapePath(ctx, s);
         const b = shapeBounds(s);
         const g = ctx.createLinearGradient(0, b[1], 0, b[3]);
-        g.addColorStop(0, '#20232c'); g.addColorStop(0.5, '#0c0d12'); g.addColorStop(1, '#3a3f4c');
+        if (s.kind === 'canyon') { g.addColorStop(0, '#7a2e16'); g.addColorStop(0.5, '#2a0f07'); g.addColorStop(1, '#9a4423'); }
+        else { g.addColorStop(0, '#20232c'); g.addColorStop(0.5, '#0c0d12'); g.addColorStop(1, '#3a3f4c'); }
         ctx.fillStyle = g; ctx.fill();
         ctx.strokeStyle = '#6d665a'; ctx.lineWidth = 1.2; ctx.stroke();
         continue;
@@ -528,6 +562,7 @@ export class Renderer {
 
   drawTrees(t, dt) {
     const { ctx, hole: h, view: v } = this;
+    const wn = windAt(h, t), wk = 0.011; // trees lean & sway with the (gusting) wind
     for (const tr of h.trees) {
       if (tr.x < v.x0 || tr.x > v.x1 || tr.y < v.y0 || tr.y > v.y1) continue;
       let ox = 0;
@@ -535,6 +570,10 @@ export class Renderer {
       if (sh) { ox = Math.sin(sh * 40) * sh * 1.2; const n = sh - dt; if (n <= 0) this.treeShake.delete(tr); else this.treeShake.set(tr, n); }
       ctx.save(); ctx.translate(tr.x + ox, tr.y - Math.min(tr.h, 6) * 0.15);
       const r = tr.r;
+      const sw = (0.75 + 0.35 * Math.sin(t * 2.3 + tr.x * 0.7)) * wk * Math.min(tr.h, 18);
+      const lean = { x: Math.max(-3, Math.min(3, wn.x * sw)), y: Math.max(-3, Math.min(3, wn.y * sw)) };
+      if (drawSceneTree(ctx, tr, t, lean)) { ctx.restore(); continue; }
+      if (tr.kind === 'palm' || tr.kind === 'pine') ctx.translate(lean.x * 0.6, lean.y * 0.6);
       if (tr.kind === 'palm') {
         ctx.fillStyle = '#7a5230'; ctx.beginPath(); ctx.arc(0, 0, r * 0.25, 0, TAU); ctx.fill();
         const sway = Math.sin(t * 1.2 + tr.x) * 0.06;

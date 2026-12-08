@@ -133,7 +133,10 @@
       </div>
       <div class="timer hidden" id="timer">0:30</div>
       <div class="wind" id="wind" title="Wind"><div class="wind-arrow" id="wind-arrow">➤</div><div class="wind-mph" id="wind-mph">0</div><div class="wind-lvl" id="wind-lvl">CALM</div><div class="wind-gust" id="wind-gust"></div></div>
+      <button class="greeninfo hidden" id="greeninfo" title="Green conditions — tap to read the green"><div class="gi-top">⛳ <b id="gi-speed">FAST</b></div><div class="gi-sub" id="gi-sub">Firm · Dry</div></button>
     </div>
+    <div class="greenread hidden" id="greenread"></div>
+    <div class="zoomhint hidden" id="zoomhint"></div>
     <div class="cupbar hidden" id="cupbar"></div>
     <div class="board" id="board"></div>
     <div class="choose hidden" id="choose"></div>
@@ -148,7 +151,7 @@
       <div class="shotinfo" id="shotinfo"></div>
       <div class="clubs" id="clubs"></div>
       <div class="actions">
-        <button class="round-btn hidden" id="btn-powerup" aria-label="Power-up">⚡</button>
+        <button class="round-btn zoom-btn" id="btn-zoom" aria-label="Zoom to green" title="Zoom to the green (Z)">🔍<span>GREEN</span></button>
         <button class="round-btn" id="btn-view" aria-label="Toggle overview">🗺️</button>
         <button class="round-btn" id="btn-emote" aria-label="Emotes">😀</button>
         <button class="round-btn" id="btn-chat" aria-label="Chat">💬<span class="badge hidden" id="game-unread">0</span></button>

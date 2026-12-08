@@ -7,8 +7,11 @@ Real-time multiplayer golf for you and your friends. Create a private room, drop
 - **Real multiplayer.** A Node.js + Socket.IO server owns every room. Ball physics and scorekeeping run on the server, so nobody can cheat, and every device sees the same shot.
 - **Rooms:** 5-letter codes and invite links (`/r/CODE`), 1–8 players, no sign-up. You can join late in a match. The host role passes to someone else if the host leaves.
 - **Reconnects:** if you refresh, lose signal or switch apps, you go right back into your spot. A player who drops out never holds up the hole.
-- **🏆 The Birdie Cup (team mode):** a Ryder Cup–style competition. Red and Blue teams are drawn at random when the host presses START CUP, with a reveal animation. Each round uses a different format: Fourball (best ball), Foursomes (alternate shot, one shared ball), Scramble (teammates choose the best shot), Singles, Closest to the Pin, and Longest Drive. Chaos Cup adds Stroke Play and Team Knockout. Scoring is match play (win = 1 point, halve = ½), partners rotate between rounds, and a tied Cup goes to a sudden-death playoff. There's a live Cup scoreboard, team chat, power-ups for the trailing team, and an MVP with per-player win-loss-halve records. Needs 2, 4, 6 or 8 players.
-- **5 more modes:** Classic stroke play (3/6/9/18 holes), Battle (a race to hole out with comeback power-ups and double points on the last hole), Closest to the Pin, Longest Drive, and Mini Golf.
+- **🏆 The Birdie Cup (team mode):** a Ryder Cup–style competition. Red and Blue teams are drawn at random when the host presses START CUP, with a reveal animation. Each round uses a different format: Fourball (best ball), Foursomes (alternate shot, one shared ball), Scramble (teammates choose the best shot), Singles, Longest Drive, and a Closest to the Pin championship finale (always the last event). Chaos Cup adds Stroke Play and Team Knockout. Scoring is match play (win = 1 point, halve = ½), partners rotate between rounds, and a tied Cup goes to a sudden-death playoff. There's a live Cup scoreboard, team chat, power-ups for the trailing team, and an MVP with per-player win-loss-halve records. Needs 2, 4, 6 or 8 players.
+- **11 courses:** Tropical Paradise, Desert Dunes, Mountain Peaks, City Rooftops, Fantasy Isles, plus Coastal Cliffs, Alpine Summit, Jungle Expedition, Desert Canyon, Island Paradise and The Championship Course (and Mini Mayhem for mini golf).
+- **Realistic greens:** contoured greens (tiers, ridges, crowns, hollows) with their own speed, firmness and moisture; spin, landing angle, slope and wind decide whether the ball bites, spins back, checks, hops, releases or runs through. Zoom to the green (🔍 / Z / pinch) to read it.
+- **No power-ups:** pure skill.
+- **5 more modes:** Classic stroke play (3/6/9/18 holes), Battle (a race to hole out with double points on the last hole), Closest to the Pin, Longest Drive, and Mini Golf.
 - **6 courses:**
   - Tropical Paradise: ocean, beaches, lagoons, palms, a golf cart
   - Desert Dunes: island fairways, cacti, rocks, fast greens, tumbleweeds
@@ -66,7 +69,7 @@ Press anywhere on the course, **drag back like a slingshot**, and **release**. T
 ## Project layout
 ```
 server/index.js    HTTP + Socket.IO server, invite routes, API
-server/game.js     Rooms, modes, scoring, reconnects, power-ups (authoritative)
+server/game.js     Rooms, modes, scoring, reconnects, wind & green conditions (authoritative)
 server/cup.js      The Birdie Cup: teams, pairings, formats, match-play scoring, playoff
 server/records.js  Course records
 shared/cup.js      Cup format list (add a new format here)

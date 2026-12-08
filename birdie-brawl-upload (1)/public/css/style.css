@@ -519,3 +519,51 @@ input:focus { border-color: var(--yellow); }
 .wind.gusting .wind-arrow { animation: windGust .5s ease-in-out infinite alternate; }
 @keyframes windGust { to { filter: brightness(1.6) drop-shadow(0 0 4px currentColor); } }
 .wind-arrow { transition: transform .35s; }
+
+/* =================== GREEN CONDITIONS / ZOOM =================== */
+.greeninfo { background: var(--panel); border: 0; color: #fff; border-radius: 14px; height: 54px; min-width: 66px; padding: 4px 8px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px; flex: none; font: inherit; cursor: pointer; }
+.greeninfo .gi-top { font-size: 12px; white-space: nowrap; } .greeninfo b { letter-spacing: .5px; }
+.greeninfo .gi-sub { font-size: 9px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.greeninfo.s-lightning b { color: #ff7b86; } .greeninfo.s-fast b { color: #ffd32a; } .greeninfo.s-medium b { color: #7ef0a8; } .greeninfo.s-slow b { color: #8fd3ff; }
+.greeninfo.on { box-shadow: 0 0 0 2px #7ef0a8, 0 0 14px rgba(126,240,168,.45); }
+.greenread { position: absolute; top: calc(70px + var(--sat)); left: calc(8px + var(--sal)); width: min(300px, calc(100vw - 180px)); background: var(--panel); border-radius: 14px; padding: 9px 11px; font-size: 12px; line-height: 1.4; box-shadow: 0 6px 18px rgba(0,0,0,.35); pointer-events: auto; z-index: 6; }
+.greenread h4 { margin: 0 0 4px; font-size: 12px; letter-spacing: 1px; color: #7ef0a8; display: flex; justify-content: space-between; align-items: center; }
+.greenread h4 button { border: 0; background: rgba(255,255,255,.12); color: #fff; border-radius: 8px; padding: 2px 8px; font-size: 11px; }
+.greenread .gr-row { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+.greenread .gr-chip { background: rgba(255,255,255,.1); border-radius: 8px; padding: 2px 7px; font-weight: 700; font-size: 11px; }
+.greenread .gr-break { font-weight: 800; color: #ffe68a; }
+.greenread .gr-legend { color: var(--muted); font-size: 10.5px; margin-top: 4px; }
+.greenread .gr-legend i { font-style: normal; font-weight: 800; }
+.zoom-btn { display: grid; place-items: center; font-size: 18px; line-height: 1; }
+.zoom-btn span { font-size: 7px; font-weight: 900; letter-spacing: .5px; margin-top: -10px; }
+.zoom-btn.on { background: #2ed573; box-shadow: 0 4px 0 #1a8f4a, 0 0 16px rgba(46,213,115,.6); }
+.zoomhint { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(300px + var(--sab)); background: rgba(10,20,40,.8); color: #fff; padding: 6px 12px; border-radius: 12px; font-size: 12px; font-weight: 700; pointer-events: none; z-index: 5; white-space: nowrap; }
+@media (max-width: 520px) { .greenread { top: calc(118px + var(--sat)); width: calc(100vw - 24px); font-size: 11px; } .greeninfo { min-width: 58px; padding: 4px 6px; } }
+
+/* =================== CHAMPIONSHIP FINALE =================== */
+.ri.finale { background: radial-gradient(120% 90% at 50% 0%, #4a3a00 0%, #1a1530 60%, #0d0b1c 100%); box-shadow: 0 0 0 3px #ffd32a, 0 0 60px rgba(255,211,42,.45); }
+.ri.finale .ri-final-kicker { font-size: 13px; letter-spacing: 3px; font-weight: 900; color: #ffd32a; text-align: center; margin-bottom: 6px; animation: pulse 1.2s infinite; }
+.ri.finale .ri-final-score { display: flex; justify-content: center; gap: 14px; font-size: 28px; font-weight: 900; margin: 8px 0; }
+.ri.finale .ri-final-score .r { color: #ff4757; } .ri.finale .ri-final-score .b { color: #1e90ff; }
+.ctp-live { position: absolute; left: calc(8px + var(--sal)); top: calc(70px + var(--sat)); width: min(260px, calc(100vw - 24px)); background: linear-gradient(180deg, rgba(40,30,0,.92), rgba(15,12,30,.92)); border-radius: 14px; padding: 8px 10px; box-shadow: 0 0 0 2px #ffd32a, 0 8px 24px rgba(0,0,0,.4); z-index: 6; pointer-events: auto; font-size: 12px; }
+.ctp-live h4 { margin: 0 0 6px; font-size: 11px; letter-spacing: 2px; color: #ffd32a; text-align: center; }
+.ctp-live .cl-row { display: flex; justify-content: space-between; align-items: center; padding: 3px 6px; border-radius: 8px; margin: 2px 0; background: rgba(255,255,255,.05); }
+.ctp-live .cl-row.R { border-left: 4px solid #ff4757; } .ctp-live .cl-row.B { border-left: 4px solid #1e90ff; }
+.ctp-live .cl-row.best { background: rgba(255,211,42,.2); font-weight: 800; }
+.ctp-live .cl-team { display: flex; justify-content: space-around; font-weight: 900; margin-top: 6px; font-size: 13px; }
+.ctp-live .cl-team .r { color: #ff4757; } .ctp-live .cl-team .b { color: #1e90ff; }
+@media (max-width: 520px) { .ctp-live { top: calc(150px + var(--sat)); } }
+.cup-final.champions .trophy { animation: trophyLift 1.4s cubic-bezier(.2,1.4,.4,1) both, trophyShine 2s 1.4s infinite; }
+@keyframes trophyLift { from { transform: translateY(60px) scale(.3) rotate(-15deg); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes trophyShine { 50% { filter: drop-shadow(0 0 24px #ffd32a) brightness(1.3); } }
+.cf-champs { font-size: 15px; font-weight: 900; letter-spacing: 3px; text-align: center; margin: 4px 0 2px; animation: pulse 1s infinite; }
+.course .c-level { display: block; margin-top: 3px; font-size: 10px; color: #ffd32a; font-weight: 700; letter-spacing: .3px; }
+.course .c-new { position: absolute; top: 6px; left: 6px; background: #ff4757; color: #fff; font-size: 10px; font-weight: 900; padding: 2px 7px; border-radius: 8px; letter-spacing: 1px; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+/* while reading the green the swing panel shrinks to just its START SWING button */
+.swing.compact .sw-steps, .swing.compact .sd-wrap, .swing.compact .sp-wrap, .swing.compact .sw-readout { display: none; }
+.swing.compact { padding: 6px 10px; }
+.swing.compact .sw-label { font-size: 12px; margin-bottom: 0; text-align: left; padding-right: 104px; min-height: 52px; display: flex; align-items: center; }
+.swing.compact .sw-row { position: absolute; right: 10px; top: 6px; }
+.swing.compact .sw-go { width: 92px; height: 52px; font-size: 13px; border-radius: 16px; }
+.swing.compact .sw-col { display: none; }
+@media (max-width: 700px) { .greenread .gr-legend, .greenread .gr-shape { display: none; } .greenread { padding: 7px 9px; } .zoomhint { display: none; } }
