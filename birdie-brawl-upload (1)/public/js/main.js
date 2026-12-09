@@ -4,7 +4,7 @@ import { drawAvatar, avatarCanvas, COLORS, HATS, FACES } from './avatar.js';
 import { sfx, crowd, unlockAudio, isMuted, setMuted, crowdMuted, setCrowdMuted } from './audio.js';
 import { SwingMeter } from './swing.js';
 import { CLUBS, CLUB_ORDER, surfaceAt, SURF, predictLanding, lieMultiplier, puttMax, puttPowerFor, windAt, windLevel, windPeak, slopeAt, greenWords } from '/shared/physics.js';
-import { COURSES, MODES, FULL_COURSES, NEW_COURSES, getHole } from '/shared/courses.js';
+import { COURSES, MODES, FULL_COURSES, NEW_COURSES, REAL_COURSES, getHole } from '/shared/courses.js';
 import { CUP_FORMATS, CUP_PRESETS, CUP_NAME, TEAMS, presetFormats } from '/shared/cup.js';
 
 // ---------- tiny DOM helpers ----------
@@ -177,9 +177,11 @@ function courseThumb(id) {
   const c = document.createElement('canvas');
   const w = 300, h = 172; c.width = w; c.height = h; c.style.width = '100%';
   const r = new Renderer(c); r.thumb = true; r.resize(w, h); r.dpr = 1; c.width = w; c.height = h;
-  const hole = getHole(id, id === 'mini' ? 6 : id === 'city' ? 3 : 2);
+  const real = COURSES[id]?.real;
+  const hole = getHole(id, real ? COURSES[id].sig.hole - 1 : id === 'mini' ? 6 : id === 'city' ? 3 : 2);
   r.setHole(hole);
   if (hole.mini) r.fitHole();
+  else if (real) { const p = hole.pin; r.fit(p.x - 95, p.y - 40, p.x + 95, p.y + 90, 0, 30, 0.2); }
   else { const p = hole.pin; r.fit(p.x - 75, p.y - 25, p.x + 75, p.y + 70, 0, 30, 0.2); }
   r.snap(); r.draw({ time: 1, balls: [] });
   const url = c.toDataURL('image/jpeg', 0.8);
@@ -225,6 +227,24 @@ function renderLobby() {
     b.onclick = () => { if (!host) return; sfx.click(); emit('room:settings', { ...set, course: 'rotate' }); };
     courses.appendChild(b);
   }
+  const realList = set.mode === 'mini' ? [] : REAL_COURSES;
+  const head = (t, sub) => { const d = el('div', 'course-head'); d.append(el('b', '', t), el('small', '', sub)); courses.appendChild(d); };
+  if (realList.length) head('🏆 Championship Courses', 'Real-world 18-hole layouts, rebuilt from public scorecards & hole guides');
+  for (const id of realList) {
+    const c = COURSES[id];
+    const b = el('button', 'course real' + (set.course === id ? ' sel' : ''));
+    const img = new Image(); img.src = courseThumb(id); img.style.cssText = 'display:block;width:100%;height:96px;object-fit:cover';
+    const info = el('div', 'cinfo');
+    info.append(el('b', '', `${c.emoji} ${c.name}`), el('span', 'c-loc', `📍 ${c.location}`));
+    info.append(el('span', 'c-stats', `18 holes · Par ${c.par} · ${c.yards.toLocaleString()} yd (${c.tees} tees)`));
+    info.append(el('span', 'c-sig', `⭐ ${c.sig.text}`));
+    info.append(el('span', 'c-level', `${'★'.repeat(c.level)} · ${c.greenLabel}`));
+    b.title = `${c.name}: ${c.blurb}\nHole shapes are hand-placed approximations from published scorecards and guides.`;
+    b.append(el('span', 'c-real', 'REAL LAYOUT'), img, info);
+    b.onclick = () => { if (!host) return; sfx.click(); emit('room:settings', { ...set, course: id, holes: set.course !== id && MODES[set.mode].holes.includes(18) ? 18 : set.holes }); };
+    courses.appendChild(b);
+  }
+  if (realList.length) head('🎨 Original Courses', 'Birdie Brawl\'s own fictional designs');
   for (const id of list) {
     const c = COURSES[id];
     const b = el('button', 'course' + (set.course === id ? ' sel' : ''));
@@ -440,7 +460,7 @@ function showIntro() {
   const top = cf ? `${cf.icon} ${cf.name.toUpperCase()} · ${cf.ctp || cf.drive ? 'ATTEMPT' : 'HOLE'} ${S.holeIdx + 1} OF ${S.holeCount}` : h.drive ? 'LONGEST DRIVE' : mode === 'ctp' ? 'CLOSEST TO THE PIN' : `HOLE ${S.holeIdx + 1} OF ${S.holeCount}`;
   const myM = cf && myMatch();
   const vs = myM ? `<div class="i-vs">${teamNames(myM.red, 'R')} <i>vs</i> ${teamNames(myM.blue, 'B')}</div>` : '';
-  intro.innerHTML = `<div class="i-hole">${top}</div><div class="i-name">${esc(h.name)}</div><div class="i-meta">${meta}</div>${vs}${S.double ? '<div class="i-double">⚡ FINAL HOLE — DOUBLE POINTS ⚡</div>' : ''}`;
+  intro.innerHTML = `<div class="i-hole">${top}</div><div class="i-name">${h.real && !/^Hole \d/.test(h.name) ? `${h.num}. ` : ''}${esc(h.name)}</div><div class="i-meta">${meta}</div>${h.real && h.note ? `<div class="i-note">${esc(h.note)}</div>` : ''}${vs}${S.double ? '<div class="i-double">⚡ FINAL HOLE — DOUBLE POINTS ⚡</div>' : ''}`;
   intro.classList.remove('hidden');
   clearTimeout(S.introTimer);
   const ms = Math.max(1200, S.startAt - serverNow());

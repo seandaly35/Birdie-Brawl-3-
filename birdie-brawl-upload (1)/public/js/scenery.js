@@ -12,10 +12,14 @@ export const SCENIC_PALETTES = {
   jungle: { rough: '#2f7d3a', fairway: '#5fbf4e', green: '#86de6c', fringe: '#74d05e', tee: '#70d05a', sand: '#e9d79c', mud: '#7a5a38', water: '#2fa093', deep: '#1c7a70', rock: '#7d7a6c', oob: '#245f2c', void: '#123', bg: '#285f2f' },
   canyon: { rough: '#b9a35e', fairway: '#9fcd62', green: '#b9e57b', fringe: '#acd96f', tee: '#a6d86a', sand: '#f2d49b', pot: '#e9c482', waste: '#e2a86c', redrock: '#b9532f', rock: '#a0674a', water: '#36c0c0', deep: '#1e9a9a', oob: '#c88f5a', void: '#3a1d12', bg: '#e2a86c' },
   island: { rough: '#5cc45a', fairway: '#86e264', green: '#a9f07c', fringe: '#97e86f', tee: '#95e46c', sand: '#fbefc6', beach: '#fbe8b5', water: '#29c4e8', deep: '#0f86c9', rock: '#9a8a7a', oob: '#1aa6dc', void: '#123', bg: '#1aa6dc' },
+  r_augusta: { rough: '#4c9a44', fairway: '#7fd35e', green: '#a6ec80', fringe: '#93df6c', tee: '#8edf66', sand: '#fbf8ef', straw: '#b3753d', water: '#3a8fb8', deep: '#2a6f95', rock: '#9a9a90', oob: '#2f6d2d', void: '#123', bg: '#2f6d2d' },
+  r_pebble: { waste: '#a99a6c', rough: '#6ea35a', fairway: '#8fcc66', green: '#a8e07c', fringe: '#98d470', tee: '#97d86e', sand: '#efe2bd', pot: '#e0cd99', beach: '#e8dcbc', water: '#2a86c4', deep: '#145f92', rock: '#7d766c', road: '#8d8a84', oob: '#557f4c', void: '#123', bg: '#5c8f4e' },
+  r_sawgrass: { rough: '#58a54a', fairway: '#82d45f', green: '#a3e77b', fringe: '#91db6b', tee: '#8edd66', sand: '#f7efd8', pot: '#eadcb5', waste: '#e8d9b0', straw: '#b0763f', water: '#2f8fa8', deep: '#1f6f86', rock: '#9a9a90', oob: '#3c7a3a', void: '#123', bg: '#3f8a3a' },
+  r_standrews: { rough: '#8aa95e', fairway: '#a3c672', green: '#b5d884', fringe: '#a9cf79', tee: '#a6cc72', sand: '#e8d9a8', pot: '#dccb93', water: '#4f86a6', deep: '#2f5f7c', rock: '#8c8678', road: '#a39d90', beach: '#e3d6b0', oob: '#7d9858', void: '#123', bg: '#7d9858' },
   championship: { deep: '#3e8a3b', rough: '#5aa84e', fairway: '#80d65f', green: '#a1ea7b', fringe: '#8fdd6d', tee: '#8ee067', sand: '#fbf4de', water: '#3aa0d8', rock: '#999', oob: '#2f6d2d', void: '#123', bg: '#3e8a3b' },
 };
 // surfaces added for the new courses, on the original palettes too (e.g. driving ranges)
-export const EXTRA_SURF_COLORS = { pot: '#e3cf98', snow: '#f3f7ff', mud: '#7a5a38', deep: '#3e8a3b', redrock: '#b9532f' };
+export const EXTRA_SURF_COLORS = { pot: '#e3cf98', snow: '#f3f7ff', mud: '#7a5a38', deep: '#3e8a3b', redrock: '#b9532f', straw: '#b5793f', road: '#9a958b', native: '#c9b77a', oob: '#3c7a3a' };
 
 function hash(str) { let h = 2166136261; for (const c of String(str)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
 const ease = (x) => x * x * (3 - 2 * x);
@@ -25,6 +29,13 @@ const ease = (x) => x * x * (3 - 2 * x);
 export function drawSceneTree(ctx, tr, t, lean) {
   const r = tr.r, k = tr.kind;
   const lx = lean.x, ly = lean.y;
+  if (k === 'gorse') { // low, spiky gorse bushes with yellow flowers
+    ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.beginPath(); ctx.ellipse(lx * 0.3 + r * 0.2, ly * 0.3 + r * 0.25, r * 1.05, r * 0.7, 0, 0, TAU); ctx.fill();
+    for (const [c, ox, oy, sc] of [['#3c5b2a', 0, 0, 1], ['#4b6e31', -r * 0.35, -r * 0.2, 0.7], ['#56793a', r * 0.3, -r * 0.25, 0.6]]) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(ox + lx * 0.1, oy + ly * 0.1, r * sc, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = '#f2d43a'; const hh = hash(`${tr.x},${tr.y}`);
+    for (let i = 0; i < 7; i++) { const a = ((hh >> i) & 15) / 15 * TAU, d = r * (0.2 + ((hh >> (i + 4)) & 7) / 10); ctx.beginPath(); ctx.arc(Math.cos(a) * d, Math.sin(a) * d - r * 0.1, r * 0.12, 0, TAU); ctx.fill(); }
+    return true;
+  }
   if (k === 'cypress') {
     ctx.fillStyle = '#5b3b22'; ctx.beginPath(); ctx.arc(0, 0, r * 0.2, 0, TAU); ctx.fill();
     // windswept: canopy blown downwind
@@ -176,6 +187,37 @@ export function drawLandmark(ctx, it, t, scale) {
     ctx.fillStyle = '#2f5d3a'; ctx.beginPath(); ctx.moveTo(-25, -8); ctx.lineTo(-18, -16); ctx.lineTo(18, -16); ctx.lineTo(25, -8); ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#6aa7d8'; for (let i = 0; i < 8; i++) ctx.fillRect(-19 + i * 5, -4, 3, 4);
     ctx.fillStyle = '#ffd32a'; ctx.fillRect(-1, -24, 0.6, 8); ctx.beginPath(); ctx.moveTo(-0.4, -24); ctx.lineTo(4 + Math.sin(t * 4) * 0.5, -22.5); ctx.lineTo(-0.4, -21); ctx.fill();
+  } else if (k === 'bridge' || k === 'stonebridge') { // small stone footbridge across a creek or burn
+    ctx.rotate((it.rot || 0) + Math.PI / 2);
+    const L = it.len || (k === 'stonebridge' ? 12 : 10), W = k === 'stonebridge' ? 4 : 3;
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(1, 1.2, L / 2 + 1, W / 2 + 0.8, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = k === 'stonebridge' ? '#9b927f' : '#b9b2a2'; ctx.beginPath(); ctx.moveTo(-L / 2, -W / 2); ctx.quadraticCurveTo(0, -W / 2 - 1.2, L / 2, -W / 2); ctx.lineTo(L / 2, W / 2); ctx.quadraticCurveTo(0, W / 2 - 1.2, -L / 2, W / 2); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(60,50,40,0.55)'; ctx.lineWidth = 0.3; for (let i = -L / 2 + 1.5; i < L / 2; i += 1.6) { ctx.beginPath(); ctx.moveTo(i, -W / 2 - 0.3); ctx.lineTo(i, W / 2 - 0.3); ctx.stroke(); }
+    ctx.fillStyle = '#7c7464'; ctx.fillRect(-L / 2, -W / 2 - 0.5, L, 0.5); ctx.fillRect(-L / 2, W / 2 - 0.2, L, 0.5);
+  } else if (k === 'azaleas') { // flowering shrubs (pink, magenta, white)
+    const n = it.n || 8, hh = hash(`${it.x},${it.y}`), cols = ['#ff6fae', '#e0368b', '#ffd1e6', '#ff8fc4', '#f7f7f7'];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + ((hh >> (i % 20)) & 7) * 0.1, d = 4 + ((hh >> ((i * 3) % 24)) & 7) * 1.3, x = Math.cos(a) * d * 1.6, y = Math.sin(a) * d * 0.7;
+      ctx.fillStyle = '#2f6b2f'; ctx.beginPath(); ctx.arc(x, y, 2.4, 0, TAU); ctx.fill();
+      ctx.fillStyle = cols[i % cols.length]; ctx.beginPath(); ctx.arc(x - 0.4, y - 0.5, 1.9, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.arc(x - 0.9, y - 1, 0.6, 0, TAU); ctx.fill();
+    }
+  } else if (k === 'hotel') { // large hotel block with sheds along the boundary
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(-18, -6, 40, 22);
+    ctx.fillStyle = '#d8cdb8'; ctx.fillRect(-20, -10, 40, 22);
+    ctx.fillStyle = '#5d6870'; ctx.fillRect(-21, -13, 42, 4);
+    ctx.fillStyle = '#89b4d4'; for (let r = 0; r < 3; r++) for (let c = 0; c < 9; c++) ctx.fillRect(-18 + c * 4.2, -7 + r * 5.5, 2.4, 3);
+    ctx.fillStyle = '#4a3f35'; ctx.fillRect(-24, 14, 16, 5); ctx.fillStyle = '#6b5c4b'; ctx.fillRect(-24, 14, 16, 1.2);
+  } else if (k === 'stake') { // white out-of-bounds stake
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0.2, 0.1, 0.9, 0.4);
+    ctx.fillStyle = '#fafafa'; ctx.fillRect(-0.25, -2.4, 0.5, 2.4);
+    ctx.fillStyle = '#222'; ctx.fillRect(-0.25, -2.4, 0.5, 0.35);
+  } else if (k === 'flag') { // the partner hole's flag on a double green
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(1.2, 0.3, 1.6, 0.5, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#f5f5f5'; ctx.fillRect(-0.12, -7, 0.24, 7);
+    const wv = Math.sin(t * 5) * 0.3;
+    ctx.fillStyle = it.color || '#d33'; ctx.beginPath(); ctx.moveTo(0.1, -7); ctx.lineTo(2.6, -6.2 + wv); ctx.lineTo(0.1, -5.2); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 0.1; ctx.stroke();
   } else if (k === 'leaderboard') {
     ctx.fillStyle = '#1b4d2e'; ctx.fillRect(-10, -10, 20, 11);
     ctx.fillStyle = '#fff'; ctx.font = 'bold 2.2px system-ui'; ctx.textAlign = 'center'; ctx.fillText('LEADERS', 0, -7.6);
@@ -337,6 +379,10 @@ const THEME_SKY = {
   canyon: { birds: 'crow', eagle: true, heli: true, balloon: 2, plane: 1 },
   island: { birds: 'gull', water: true, plane: 1, balloon: 0 },
   championship: { birds: 'goose', heli: true, balloon: 1, plane: 1, blimp: true },
+  r_augusta: { birds: 'crow', heli: true, plane: 1, blimp: true },
+  r_pebble: { birds: 'gull', water: true, heli: true, plane: 1, blimp: true },
+  r_sawgrass: { birds: 'goose', water: true, heli: true, plane: 1, blimp: true },
+  r_standrews: { birds: 'gull', water: true, plane: 1 },
 };
 const BIRD_COL = { gull: ['#ffffff', '#cfd8dc'], crow: ['#222', '#444'], pigeon: ['#8a8fa6', '#5d627a'], parrot: ['#ff3b3b', '#2ed573', '#1e90ff', '#ffd32a'], goose: ['#5b4a3a', '#efefef'] };
 
@@ -363,7 +409,7 @@ export class Sky {
   // native wildlife on the ground (deer, rabbits, herons, iguanas, marmots) — visual only, away from play
   critters(h) {
     if (this._cr?.id === h.id) return this._cr.list;
-    const kinds = { championship: ['deer', 'deer', 'rabbit', 'heron'], alpine: ['deer', 'marmot', 'marmot'], mountain: ['deer', 'marmot'], tropical: ['iguana', 'heron'], island: ['iguana', 'iguana'], jungle: ['heron', 'iguana'],
+    const kinds = { r_augusta: ['rabbit', 'heron'], r_pebble: ['deer', 'deer', 'heron'], r_sawgrass: ['heron', 'heron', 'rabbit'], r_standrews: ['rabbit', 'rabbit'], championship: ['deer', 'deer', 'rabbit', 'heron'], alpine: ['deer', 'marmot', 'marmot'], mountain: ['deer', 'marmot'], tropical: ['iguana', 'heron'], island: ['iguana', 'iguana'], jungle: ['heron', 'iguana'],
       fantasy: ['heron', 'heron', 'rabbit'], coastal: ['rabbit', 'rabbit'], desert: ['rabbit'], canyon: ['rabbit'], city: [] }[h.theme] || [];
     const r = mulberry32(hash(h.id + 'critters')), C = h.center || [], list = [];
     const far = (x, y) => C.every(([cx, cy]) => Math.hypot(cx - x, cy - y) > 32) && Math.hypot(h.pin.x - x, h.pin.y - y) > 45 && Math.hypot(h.tee.x - x, h.tee.y - y) > 30;

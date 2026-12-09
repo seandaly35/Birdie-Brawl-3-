@@ -296,7 +296,7 @@ export class Room {
   // builds or eases hole to hole) and carries a gust pattern. Everyone gets the same values.
   rollWind(hole) {
     if (hole.mini) return { wind: { x: 0, y: 0 }, gust: null };
-    const [lo, hi] = WIND_RANGE[hole.theme] || [3, 18];
+    const [lo, hi] = WIND_RANGE[hole.theme] || (COURSES[hole.theme]?.real && COURSES[hole.theme].wind) || [3, 18];
     const rnd = this.rng;
     if (!this._wind) this._wind = { dir: rnd() * Math.PI * 2, spd: lo + (hi - lo) * rnd() };
     const W = this._wind;

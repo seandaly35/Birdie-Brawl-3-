@@ -322,6 +322,7 @@ export class Renderer {
     if (id === 'deep') this.patternFill(patterns.mottle, b, 0.3, 1);
     if (id === 'rock') { ctx.fillStyle = 'rgba(0,0,0,0.12)'; for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(b[0] + ((i * 7.3) % (b[2] - b[0])), b[1] + ((i * 5.1) % (b[3] - b[1])), 1.2, 0, TAU); ctx.fill(); } }
     ctx.restore();
+    ctx.beginPath(); shapePath(ctx, s); // texture passes above replace the current path — re-trace the outline for the edge
     // edges
     ctx.lineWidth = Math.max(0.25, 1.2 / this.cam.s);
     if (id === 'sand') { ctx.strokeStyle = 'rgba(160,120,50,0.5)'; ctx.stroke(); }

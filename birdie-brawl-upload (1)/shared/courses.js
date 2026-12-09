@@ -3,6 +3,11 @@
 // while each theme plays very differently.
 import { mulberry32, inShape, surfaceAt, reliefGrad } from './physics.js';
 import { genScenic } from './courses-scenic.js';
+import { buildRealHole } from './courses-real.js';
+import AUGUSTA from './real/augusta.js';
+import PEBBLE from './real/pebble.js';
+import SAWGRASS from './real/sawgrass.js';
+import STANDREWS from './real/standrews.js';
 
 // greens: stimp (speed), firmness (bounce/release), moisture (spin grab) ranges — rolled per hole.
 // relief: how the greens are shaped (tilt, crowns/hollows, ridges, tiers, steepest allowed break).
@@ -90,6 +95,9 @@ export const COURSES = {
     wind: [0, 0], greenDecel: 1, greenLabel: 'Carpet',
   },
 };
+// Real-world championship layouts (hand-authored from scorecards & guides; see shared/real/)
+export const REAL_COURSES = ['r_augusta', 'r_pebble', 'r_sawgrass', 'r_standrews'];
+for (const c of [AUGUSTA, PEBBLE, SAWGRASS, STANDREWS]) COURSES[c.id] = c;
 export const FULL_COURSES = ['tropical', 'desert', 'mountain', 'city', 'fantasy', 'coastal', 'alpine', 'jungle', 'canyon', 'island', 'championship'];
 export const NEW_COURSES = ['coastal', 'alpine', 'jungle', 'canyon', 'island', 'championship'];
 // Mid-range conditions (the server re-rolls them per hole so every round feels a bit different)
@@ -683,7 +691,7 @@ export function getHole(courseId, index) {
   const key = `${courseId}:${index}`;
   if (cache.has(key)) return cache.get(key);
   const c = COURSES[courseId] || COURSES.tropical;
-  const h = c.mini ? genMini(c.seed * 31 + index * 7919, index) : c.scenic ? genScenic(c.id, index, c.seed * 31 + index * 7919, KIT, COURSES) : genStandard(c.id, PARS[index % 18], c.seed * 31 + index * 7919, index);
+  const h = c.real ? buildRealHole(c, c.holes[index % 18], index % 18, KIT) : c.mini ? genMini(c.seed * 31 + index * 7919, index) : c.scenic ? genScenic(c.id, index, c.seed * 31 + index * 7919, KIT, COURSES) : genStandard(c.id, PARS[index % 18], c.seed * 31 + index * 7919, index);
   cache.set(key, h);
   return h;
 }
@@ -692,7 +700,10 @@ export function getCTPHole(courseId, round) {
   if (cache.has(key)) return cache.get(key);
   const c = COURSES[courseId] || COURSES.tropical;
   let h;
-  if (c.mini) h = genMini(c.seed * 13 + round * 3571 + 5, 4 + (round % 5));
+  if (c.real) { // closest to the pin: the course's real par 3s in turn
+    const p3 = c.holes.map((x, i) => [x, i]).filter(([x]) => x.par === 3), [sp, i] = p3[round % p3.length];
+    h = buildRealHole(c, sp, i, KIT);
+  } else if (c.mini) h = genMini(c.seed * 13 + round * 3571 + 5, 4 + (round % 5));
   else if (c.scenic) h = genScenic(c.id, round, c.seed * 17 + round * 104729, KIT, COURSES, 3);
   else h = genStandard(c.id, 3, c.seed * 17 + round * 104729, round);
   h = { ...h, id: `${courseId}-ctp-${round}`, num: round + 1, ctp: true };

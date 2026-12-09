@@ -8,6 +8,7 @@ Real-time multiplayer golf for you and your friends. Create a private room, drop
 - **Rooms:** 5-letter codes and invite links (`/r/CODE`), 1–8 players, no sign-up. You can join late in a match. The host role passes to someone else if the host leaves.
 - **Reconnects:** if you refresh, lose signal or switch apps, you go right back into your spot. A player who drops out never holds up the hole.
 - **🏆 The Birdie Cup (team mode):** a Ryder Cup–style competition. Red and Blue teams are drawn at random when the host presses START CUP, with a reveal animation. Each round uses a different format: Fourball (best ball), Foursomes (alternate shot, one shared ball), Scramble (teammates choose the best shot), Singles, Longest Drive, and a Closest to the Pin championship finale (always the last event). Chaos Cup adds Stroke Play and Team Knockout. Scoring is match play (win = 1 point, halve = ½), partners rotate between rounds, and a tied Cup goes to a sudden-death playoff. There's a live Cup scoreboard, team chat, power-ups for the trailing team, and an MVP with per-player win-loss-halve records. Needs 2, 4, 6 or 8 players.
+- **4 championship courses (real-world layouts):** Georgia Pines National (Augusta, GA), Pacific Cliffs Links (Monterey Peninsula, CA), Ponte Vedra Stadium Course (Ponte Vedra Beach, FL) and Fife Old Links (St Andrews, Scotland). Each is a full 18 holes, hand-built from public scorecards and hole guides; hole shapes are approximations, not surveys.
 - **11 courses:** Tropical Paradise, Desert Dunes, Mountain Peaks, City Rooftops, Lakeside Isles, plus Coastal Cliffs, Alpine Summit, Jungle Expedition, Desert Canyon, Island Paradise and The Championship Course (and Mini Mayhem for mini golf).
 - **Realistic greens:** contoured greens (tiers, ridges, crowns, hollows) with their own speed, firmness and moisture; spin, landing angle, slope and wind decide whether the ball bites, spins back, checks, hops, releases or runs through. Zoom to the green (🔍 / Z / pinch) to read it.
 - **No power-ups:** pure skill.
@@ -76,7 +77,8 @@ server/cup.js      The Birdie Cup: teams, pairings, formats, match-play scoring,
 server/records.js  Course records
 shared/cup.js      Cup format list (add a new format here)
 shared/physics.js  Ball physics — run by the server, used by the client for previews
-shared/courses.js  The 6 courses (generated from fixed seeds, so they're the same every time)
+shared/courses.js  The original courses (generated from fixed seeds, so they're the same every time)
+shared/courses-real.js + shared/real/*.js  The real-world championship layouts (hand-authored hole descriptions)
 public/            The game client (Canvas renderer, UI, touch controls, sound)
 test/              Automated multiplayer tests + bots
 ```

@@ -8,7 +8,7 @@ import { surfaceAt, mulberry32 } from './physics.js';
 export const SPONSORS = ['BIRDIE BRAWL OPEN', 'PIN HIGH BANK', 'TAILWIND AIRWAYS', 'BACKSPIN COLA', 'DOGLEG MOTORS', 'DIVOT WATCHES', 'GREENKEEPER TRUST', 'DIMPLE & CO.', 'FAIRWAY FUEL', 'LONG DRIVE TYRES'];
 export const EVENT_NAME = {
   tropical: 'Paradise Classic', desert: 'Dunes Invitational', mountain: 'Peaks Championship', city: 'Skyline Open', fantasy: 'Lakeside Classic',
-  coastal: 'Clifftop Open', alpine: 'Alpine Masters', jungle: 'Rainforest Invitational', canyon: 'Canyon Classic', island: 'Island Open', championship: 'The Championship', mini: 'Mini Masters',
+  r_augusta: 'Spring Invitational', r_pebble: 'Pacific Coast Open', r_sawgrass: 'Stadium Championship', r_standrews: 'Links Open', coastal: 'Clifftop Open', alpine: 'Alpine Masters', jungle: 'Rainforest Invitational', canyon: 'Canyon Classic', island: 'Island Open', championship: 'The Championship', mini: 'Mini Masters',
 };
 const FREE = new Set(['rough', 'deep', 'waste', 'beach', 'snow', 'roof', 'oob']);
 const hash = (s) => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };

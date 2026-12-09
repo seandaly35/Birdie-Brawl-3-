@@ -1,0 +1,63 @@
+// Layout based on the Old Course, St Andrews (Fife, Scotland): 2022 Open Championship scorecard
+// (7,313 yd, par 72), the traditional hole names, and published hole-by-hole guides. The seven
+// shared ("double") greens are modelled as one wide green with the partner hole's flag on the other
+// half. Shapes, widths and bunker positions are hand-placed approximations — no survey data used.
+const GORSE = { off: 42, depth: 30, every: 7, kind: 'gorse', p: 0.6, r: 4, h: 3 };
+const pot = (d, off, r = 6) => [d, off, r, r, 0, 'pot'];
+const OUT = { double: -1, partnerColor: '#d33' };   // going out, the inward hole's half is on the left (red flag)
+const IN = { double: 1, partnerColor: '#fff' };     // coming in, the outward hole's half is on the right (white flag)
+export default {
+  id: 'r_standrews', name: 'Fife Old Links', emoji: '🏴', seed: 2404, level: 5, real: true,
+  location: 'St Andrews, Fife, Scotland', par: 72, yards: 7313, tees: 'Championship',
+  sig: { hole: 17, text: 'The 17th, "Road" — a 495-yard par 4: drive over the hotel corner, the Road Hole bunker, the road and wall behind the green' },
+  blurb: 'The ancient links: vast shared fairways, seven double greens, hidden pot bunkers, gorse, the Swilcan Burn and bridge, the Road Hole and the Valley of Sin. Firm, fast and windy.',
+  wind: [8, 26], greenDecel: 1.0, greenLabel: 'Fescue/bent links (firm)',
+  greens: { stimp: [10, 11], firm: [1.2, 1.45], moist: [0, 0.2] },
+  relief: { max: 2.7 }, fw: 60, base: 'rough',
+  trees: [{ ...GORSE, s: -1 }, { ...GORSE, s: 1 }],
+  holes: [
+    { name: 'Burn', par: 4, yds: 375, fw: [[15, 345, 95, -12]], w: [{ k: 'creek', d: 352, span: 70, wd: 5, wig: 0.6 }], oob: [{ off: 42, kind: 'beach' }], noTrees: true,
+      g: { w: 24, d: 18, tilt: [0, 0.9] }, note: 'Huge fairway shared with the 18th; the Swilcan Burn crosses just in front of the green; out of bounds right.' },
+    { name: 'Dyke', par: 4, yds: 452, legs: [[452, 4]], fb: [pot(255, -26, 9)], trees: [{ ...GORSE, s: 1, off: 30, p: 0.8 }], noTrees: true,
+      g: { ...OUT, w: 46, d: 22, ridge: 3, ridgeRot: 30, tilt: [0, 1.0], b: [[100, 15, 6, 6, 'pot'], [125, 15, 6, 6, 'pot']] }, note: 'Gorse right; Cheape\'s bunker left of the drive; double green (with 16) behind a diagonal ridge.' },
+    { name: 'Cartgate (Out)', par: 4, yds: 398, fb: [pot(180, 14), pot(205, 20), pot(232, 10)],
+      g: { ...OUT, w: 46, d: 22, tilt: [0, 1.0], b: [[-40, 15, 9, 9, 'pot']] }, note: 'Pot bunkers right of the drive; the deep Cartgate bunker guards the front-left of the double green (with 15).' },
+    { name: 'Ginger Beer', par: 4, yds: 480, fb: [pot(262, 14), pot(300, -10)], hill: [{ from: 395, to: 425, off: -18, side: 1, m: 3, w: 12 }],
+      g: { ...OUT, w: 46, d: 24, tilt: [0, 1.1], b: [[-80, 16, 8, 8, 'pot'], [60, 18, 6, 6, 'pot']] }, note: 'A big mound short-left of the green, the deep Ginger Beer bunker left and a hidden pot right; double green with 14.' },
+    { name: 'Hole O\'Cross (Out)', par: 5, yds: 570, legs: [[570, 4]], fb: [pot(290, 16), pot(300, 24), pot(480, -9, 7), pot(480, -1, 7)],
+      hill: [{ from: 520, to: 540, up: true, m: 3.2, w: 30 }],
+      g: { ...OUT, w: 50, d: 44, tilt: [0, 0.9], ridge: 3 }, note: 'The "Spectacles" — two pot bunkers side by side — cross the approach; a deep swale in front of a huge, deep double green (with 13).' },
+    { name: 'Heathery (Out)', par: 4, yds: 414, fb: [[240, -16, 10, 6], [252, -8, 10, 6], pot(200, 22), pot(225, 26), pot(250, 20), pot(275, 25), pot(300, 18), pot(322, 24)],
+      g: { ...OUT, w: 44, d: 22, falseFront: 2, tilt: [0, 1.0] }, note: 'Blind drive over gorse; the Coffin bunkers left and six pots right; a dip in front of the double green (with 12).' },
+    { name: 'High (Out)', par: 4, yds: 371, legs: [[200, 0], [171, 25]], fb: [[312, -6, 22, 10]],
+      g: { ...OUT, w: 46, d: 24, tilt: [90, 1.3], b: [[-20, 15, 14, 8]] }, note: 'Dogleg right; the big Shell bunker in front; green (shared with 11) slopes left-to-right.' },
+    { name: 'Short', par: 3, yds: 187, g: { ...OUT, w: 46, d: 20, tilt: [0, 1.0], b: [[0, 13, 8, 8, 'pot']] }, note: 'The Short Hole bunker sits right in front of the double green (with 10).' },
+    { name: 'End', par: 4, yds: 352, fb: [pot(260, 10, 7), pot(290, 18, 7)], trees: [{ ...GORSE, s: -1, off: 32, p: 0.85 }], noTrees: true,
+      g: { w: 28, d: 24, tilt: [0, 0.6] }, note: 'Flat, open hole at the far end; gorse left, Boase\'s and End Hole bunkers right; a single green.' },
+    { name: 'Bobby Jones', par: 4, yds: 386, fw: [[30, 160, 60], [160, 365, 40]], fb: [pot(222, -18)],
+      g: { ...IN, w: 46, d: 22, tilt: [0, 1.0] }, note: 'Named after Bobby Jones; the fairway narrows to a strip on the way to the double green (with 8).' },
+    { name: 'High (In)', par: 3, yds: 174, w: [{ k: 'cove', d: 205, rx: 10, ry: 90 }],
+      g: { ...IN, w: 46, d: 14, tilt: [0, 2.0], b: [[-30, 11, 8, 8, 'pot'], [25, 11, 7, 7, 'pot']] }, note: 'The Hill and Strath bunkers short; a shallow, steep back-to-front green (shared with 7) with the estuary beyond.' },
+    { name: 'Heathery (In)', par: 4, yds: 351, fb: [pot(160, -4), pot(180, 6), pot(200, -8), pot(216, 2), pot(250, 10)],
+      g: { ...IN, w: 46, d: 14, tiers: 1, tierH: 5, tilt: [0, 1.0] }, note: 'Five hidden bunkers in the middle of the fairway; gorse both sides; a narrow two-level double green (with 6).' },
+    { name: 'Hole O\'Cross (In)', par: 4, yds: 465, fw: [[30, 300, 50], [350, 445, 45]], fb: [pot(255, -18), pot(262, -10), pot(270, -2)],
+      hill: [{ from: 395, to: 420, up: true, m: 2.8, w: 24 }], g: { ...IN, w: 50, d: 44, tilt: [0, 0.9], b: [[100, 16, 7, 7, 'pot']] },
+      note: 'The fairway stops around 300; the Coffins left; the approach crosses a mound to the huge double green (with 5).' },
+    { name: 'Long', par: 5, yds: 614, legs: [[614, -3]], oob: [{ off: 34, kind: 'wall' }], walls: [{ from: -10, to: 610, off: 33, h: 1.3 }],
+      fb: [pot(242, -16), pot(252, -9), pot(262, -20), pot(256, -3, 5), [452, -8, 22, 16], pot(520, 8)],
+      g: { ...IN, w: 48, d: 30, falseFront: 2, tilt: [0, 1.1], b: [[-60, 17, 7, 7, 'pot']] }, note: 'The Beardies left and the boundary wall right off the tee; the enormous Hell Bunker waits on the second shot.' },
+    { name: 'Cartgate (In)', par: 4, yds: 455, fw: [[30, 290, 50], [290, 435, 32]], fb: [pot(282, 0), pot(302, -16)],
+      g: { ...IN, w: 46, d: 22, tilt: [0, 1.0], b: [[-40, 15, 8, 8, 'pot']] }, note: 'The fairway narrows at 300 with pot bunkers; a pot front-left of the double green (with 3).' },
+    { name: 'Corner of the Dyke', par: 4, yds: 418, oob: [{ off: 28, kind: 'oob' }], fb: [pot(260, -2, 8), pot(265, 6, 7), pot(258, 14)],
+      g: { ...IN, w: 46, d: 22, tilt: [0, 1.0], b: [[-60, 16, 8, 8, 'pot']] }, note: 'Out of bounds tight right; the Principal\'s Nose bunkers sit in the middle of the fairway; double green with 2.' },
+    { name: 'Road', par: 4, yds: 495, legs: [[230, 0], [265, 26]], sig: 'road',
+      oob: [{ from: 0, to: 240, off: 34, kind: 'hotel' }], fb: [pot(330, -18)],
+      g: { w: 36, d: 12, rot: -22, tilt: [-60, 1.4], b: [[-40, 11, 10, 10, 'pot']], behind: [{ s: 'road', back: 14, side: 4, len: 64, w: 5, rot: -22, wall: 1 }] },
+      lm: [{ kind: 'hotel', d: 150, off: 48 }], note: 'Drive over the corner of the hotel grounds (out of bounds right); a shallow diagonal green with the Road Hole bunker front-left and the road and stone wall just behind.' },
+    { name: 'Tom Morris', par: 4, yds: 356, sig: 'valley', fw: [[10, 330, 95, 12]], noTrees: true,
+      w: [{ k: 'creek', d: 40, span: 80, wd: 5, wig: 0.6 }], roads: [{ from: 125, to: 131, across: true, w: 150 }], oob: [{ off: 46, kind: 'town' }],
+      hill: [{ from: 328, to: 346, off: -6, up: true, m: 3.6, w: 14 }],
+      g: { w: 30, d: 26, tilt: [0, 1.2] }, lm: [{ kind: 'stonebridge', d: 40, off: -14 }, { kind: 'clubhouse', green: true, back: 34, side: -40 }],
+      note: 'Back over the Swilcan Bridge on the huge fairway shared with the 1st; out of bounds (the town) right; the Valley of Sin hollow short-left of the green.' },
+  ],
+};
