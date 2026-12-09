@@ -119,7 +119,7 @@ await test('COURSES: six new courses, each genuinely different (terrain, hazards
   assert.ok(feat('island', (h) => h.base === 'water' && ['kidney', 'peanut', 'clover'].includes(h.greenStyle)), 'island: ocean & unusual green shapes');
   const c17 = getHole('championship', 16), c18 = getHole('championship', 17);
   assert.ok(c17.par === 3 && has(c17, 'water', 'lake'), 'championship 17th: island green');
-  assert.ok(has(c18, 'water', 'lake') && c18.scenery.some((s) => s.kind === 'grandstand'), 'championship 18th: lake + grandstands');
+  assert.ok(has(c18, 'water', 'lake') && c18.scenery.some((s) => s.kind === 'clubhouse'), 'championship 18th: lake + clubhouse');
   assert.ok(getHole('championship', 3).base === 'deep', 'championship: deep rough');
   const speeds = NEW_COURSES.map((id) => COURSES[id].greens.stimp[0]);
   assert.ok(new Set(speeds).size >= 5, 'each has its own green speed');

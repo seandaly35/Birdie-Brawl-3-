@@ -158,10 +158,8 @@ export function genScenic(themeId, idx, seed, K, COURSES, forcePar) {
     if (finish === 17) { // 18th: lake guarding the front-left of the green
       const q = P(total - 45, -R(12, 20));
       late.push({ s: 'water', g: 'ellipse', x: r1(q.x), y: r1(q.y), rx: R(40, 55), ry: R(20, 28), rot: r1(R(-0.3, 0.3)), kind: 'lake' });
-      hole.scenery.push({ kind: 'grandstand', x: r1(green.x - 44), y: r1(green.y + 6), rot: -1.2 }, { kind: 'grandstand', x: r1(green.x + 44), y: r1(green.y + 2), rot: 1.2 }, { kind: 'clubhouse', x: r1(green.x), y: r1(green.y - 42) });
+      hole.scenery.push({ kind: 'clubhouse', x: r1(green.x), y: r1(green.y - 42) });
     }
-    if (finish === 8) hole.scenery.push({ kind: 'grandstand', x: r1(green.x + 42), y: r1(green.y + 4), rot: 1.2 });
-    if (idx % 18 === 0 && !forcePar) hole.scenery.push({ kind: 'leaderboard', x: r1(tee.x + 30), y: r1(tee.y - 18) });
   }
 
   // ================= green complex =================

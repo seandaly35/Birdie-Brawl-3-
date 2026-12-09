@@ -1,8 +1,8 @@
 // Birdie Brawl — scenery & atmosphere (visual only: nothing here ever touches the ball).
 //  • palettes, trees and landmarks for the scenic courses
 //  • green reading: elevation shading, contour lines, slope arrows, high/low points
-//  • the living sky: bird flocks, planes, helicopters, hot-air balloons, UFOs, dolphins, cloud shadows
-// Sky events are scheduled from the hole clock, so everyone in the room sees the same flock / UFO.
+//  • the living sky: bird flocks, planes, helicopters, hot-air balloons, dolphins, whales, ducks, native wildlife, cloud shadows
+// Sky events are scheduled from the hole clock, so everyone in the room sees the same flock or dolphins.
 import { mulberry32, reliefHeight, reliefGrad, surfaceAt, windAt } from '/shared/physics.js';
 
 const TAU = Math.PI * 2;
@@ -78,6 +78,19 @@ export function drawSceneTree(ctx, tr, t, lean) {
     ctx.fillStyle = '#6e2f1a'; ctx.beginPath(); ctx.ellipse(-r * 0.6, -r * 1.25, r * 0.85, r * 0.45, 0, 0, TAU); ctx.fill();
     return true;
   }
+  if (k === 'willow') { // weeping willow: drooping fronds that sway in the wind
+    ctx.fillStyle = '#4f7a2c'; ctx.beginPath(); ctx.arc(lx * 0.4, ly * 0.4, r * 0.95, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#7fb24a'; ctx.lineWidth = r * 0.09; ctx.lineCap = 'round';
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * TAU + tr.x, sw = Math.sin(t * 1.8 + i) * 0.12;
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * r * 0.2, Math.sin(a) * r * 0.2);
+      ctx.quadraticCurveTo(Math.cos(a) * r * 0.8 + lx, Math.sin(a) * r * 0.8 + ly, Math.cos(a + sw) * r * 1.15 + lx * 1.3, Math.sin(a + sw) * r * 1.15 + ly * 1.3);
+      ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+    ctx.fillStyle = 'rgba(200,240,140,0.35)'; ctx.beginPath(); ctx.arc(lx * 0.5 - r * 0.2, ly * 0.5 - r * 0.2, r * 0.4, 0, TAU); ctx.fill();
+    return true;
+  }
   if (k === 'oak' || k === 'elm') {
     const cols = k === 'oak' ? ['#245f2a', '#2f7535', '#3b8a40', '#4a9c4b'] : ['#2d6a3a', '#357a44', '#43904f', '#56a35c'];
     for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + tr.x; ctx.fillStyle = cols[i % 4]; ctx.beginPath(); ctx.arc(Math.cos(a) * r * 0.42 + lx * 0.5, Math.sin(a) * r * 0.42 + ly * 0.5, r * 0.6, 0, TAU); ctx.fill(); }
@@ -140,7 +153,6 @@ export function drawLandmark(ctx, it, t, scale) {
     } else {
       ctx.fillStyle = '#9a9682'; ctx.fillRect(-3, -9, 6, 9); ctx.beginPath(); ctx.arc(0, -10, 3.4, 0, TAU); ctx.fill();
       ctx.fillStyle = '#4b4a40'; ctx.fillRect(-2, -11, 1.3, 1.3); ctx.fillRect(0.7, -11, 1.3, 1.3); ctx.fillRect(-1.5, -8.5, 3, 0.7);
-      ctx.fillStyle = Math.sin(t * 3) > 0.6 ? '#7df9ff' : '#2ed573'; ctx.beginPath(); ctx.arc(-1.35, -10.4, 0.45, 0, TAU); ctx.arc(1.35, -10.4, 0.45, 0, TAU); ctx.fill();
     }
   } else if (k === 'tiki') {
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(2, 2, 7, 3, 0, 0, TAU); ctx.fill();
@@ -317,8 +329,8 @@ const THEME_SKY = {
   tropical: { birds: 'gull', water: true, balloon: 0, plane: 1 },
   desert: { birds: 'crow', eagle: true, balloon: 1, plane: 1 },
   mountain: { birds: 'crow', eagle: true, heli: true, plane: 1 },
-  city: { birds: 'pigeon', heli: true, plane: 2, ufo: 0.12 },
-  fantasy: { birds: 'dragonfly', ufo: 0.35, balloon: 1 },
+  city: { birds: 'pigeon', heli: true, plane: 2 },
+  fantasy: { birds: 'goose', water: 'ducks', balloon: 1, plane: 1 },
   coastal: { birds: 'gull', water: true, whale: true, heli: true, plane: 1 },
   alpine: { birds: 'crow', eagle: true, heli: true, balloon: 1, plane: 1 },
   jungle: { birds: 'parrot', heli: true, plane: 0.5 },
@@ -326,7 +338,7 @@ const THEME_SKY = {
   island: { birds: 'gull', water: true, plane: 1, balloon: 0 },
   championship: { birds: 'goose', heli: true, balloon: 1, plane: 1, blimp: true },
 };
-const BIRD_COL = { gull: ['#ffffff', '#cfd8dc'], crow: ['#222', '#444'], pigeon: ['#8a8fa6', '#5d627a'], parrot: ['#ff3b3b', '#2ed573', '#1e90ff', '#ffd32a'], goose: ['#5b4a3a', '#efefef'], dragonfly: ['#7df9ff', '#c77dff'] };
+const BIRD_COL = { gull: ['#ffffff', '#cfd8dc'], crow: ['#222', '#444'], pigeon: ['#8a8fa6', '#5d627a'], parrot: ['#ff3b3b', '#2ed573', '#1e90ff', '#ffd32a'], goose: ['#5b4a3a', '#efefef'] };
 
 export class Sky {
   constructor() { this.onEvent = null; this.seen = new Set(); }
@@ -339,18 +351,60 @@ export class Sky {
     const W = h.w, H = h.h;
     const side = r() < 0.5 ? -1 : 1;
     const y = 30 + r() * (H - 60);
-    if (roll < (cfg.ufo || 0.06) && slot > 1) return { type: 'ufo', start: slot * 6, dur: 13, side, y, r };
     if (roll < 0.5) return { type: 'flock', kind: cfg.birds, start: slot * 6 + r() * 2, dur: 11 + r() * 4, side, y, slope: (r() - 0.5) * 0.6, n: 5 + Math.floor(r() * 6), r };
     if (roll < 0.6 && cfg.eagle) return { type: 'eagle', start: slot * 6, dur: 14, cx: W * (0.25 + r() * 0.5), cy: y, r };
     if (roll < 0.7 && (cfg.plane || 0) > 0) return { type: 'plane', start: slot * 6, dur: 12, side, y, slope: (r() - 0.5) * 0.8, r };
     if (roll < 0.77 && cfg.heli) return { type: 'heli', start: slot * 6, dur: 14, side, y, r };
+    if (roll < 0.87 && cfg.water === 'ducks') return { type: 'ducks', start: slot * 6, dur: 16, r };
     if (roll < 0.87 && cfg.water) return { type: 'dolphins', start: slot * 6, dur: 4, r };
     if (roll < 0.92 && cfg.whale) return { type: 'whale', start: slot * 6, dur: 5, r };
     return null;
   }
+  // native wildlife on the ground (deer, rabbits, herons, iguanas, marmots) — visual only, away from play
+  critters(h) {
+    if (this._cr?.id === h.id) return this._cr.list;
+    const kinds = { championship: ['deer', 'deer', 'rabbit', 'heron'], alpine: ['deer', 'marmot', 'marmot'], mountain: ['deer', 'marmot'], tropical: ['iguana', 'heron'], island: ['iguana', 'iguana'], jungle: ['heron', 'iguana'],
+      fantasy: ['heron', 'heron', 'rabbit'], coastal: ['rabbit', 'rabbit'], desert: ['rabbit'], canyon: ['rabbit'], city: [] }[h.theme] || [];
+    const r = mulberry32(hash(h.id + 'critters')), C = h.center || [], list = [];
+    const far = (x, y) => C.every(([cx, cy]) => Math.hypot(cx - x, cy - y) > 32) && Math.hypot(h.pin.x - x, h.pin.y - y) > 45 && Math.hypot(h.tee.x - x, h.tee.y - y) > 30;
+    for (let i = 0; i < 200 && list.length < Math.min(4, kinds.length + 1); i++) {
+      const k = kinds[Math.floor(r() * kinds.length)]; if (!k) break;
+      const x = r() * h.w, y = r() * h.h, sf = surfaceAt(h, x, y);
+      const ok = k === 'heron' ? sf !== 'water' && ['water'].includes(surfaceAt(h, x + 3, y)) : ['rough', 'deep', 'beach', 'waste', 'snow'].includes(sf);
+      if (ok && far(x, y)) list.push({ k, x, y, ph: r() * 6.28, dir: r() < 0.5 ? 1 : -1 });
+    }
+    this._cr = { id: h.id, list };
+    return list;
+  }
+  critter(ctx, c, t, px) {
+    const sc = Math.min(1.4, Math.max(1, px(8) / 1.6)); // life-size, with a little boost when zoomed out
+    ctx.save(); ctx.translate(c.x + (c.k === 'deer' ? Math.sin(t * 0.07 + c.ph) * 6 : 0), c.y); ctx.scale(c.dir * sc, sc);
+    const graze = Math.sin(t * 0.6 + c.ph) > 0.3;
+    ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.beginPath(); ctx.ellipse(0.3, 0.4, 1.2, 0.5, 0, 0, TAU); ctx.fill();
+    if (c.k === 'deer') {
+      ctx.fillStyle = '#9a6a3a'; ctx.beginPath(); ctx.ellipse(0, 0, 1.3, 0.55, 0, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(graze ? 1.4 : 1.2, graze ? 0.2 : -0.35, 0.45, 0.3, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#f4e9d8'; ctx.beginPath(); ctx.arc(-1.2, 0, 0.22, 0, TAU); ctx.fill();
+    } else if (c.k === 'rabbit' || c.k === 'marmot') {
+      const hop = c.k === 'rabbit' ? Math.max(0, Math.sin(t * 3 + c.ph)) * 0.25 : 0;
+      ctx.fillStyle = c.k === 'rabbit' ? '#b8a48c' : '#8a6a42'; ctx.beginPath(); ctx.ellipse(0, -hop, 0.55, 0.38, 0, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(0.5, -0.15 - hop, 0.25, 0, TAU); ctx.fill();
+      if (c.k === 'rabbit') { ctx.fillRect(0.45, -0.75 - hop, 0.1, 0.4); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-0.55, -hop, 0.12, 0, TAU); ctx.fill(); }
+    } else if (c.k === 'heron') {
+      ctx.fillStyle = '#9aa5b1'; ctx.beginPath(); ctx.ellipse(0, 0, 0.8, 0.35, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#9aa5b1'; ctx.lineWidth = 0.18; ctx.beginPath(); ctx.moveTo(0.6, -0.1); ctx.quadraticCurveTo(1, -0.6, graze ? 1.4 : 0.9, graze ? -0.2 : -0.9); ctx.stroke();
+      ctx.strokeStyle = '#e6a23c'; ctx.lineWidth = 0.1; ctx.beginPath(); ctx.moveTo(graze ? 1.4 : 0.9, graze ? -0.2 : -0.9); ctx.lineTo(graze ? 1.9 : 1.4, graze ? -0.1 : -0.85); ctx.stroke();
+    } else if (c.k === 'iguana') {
+      ctx.fillStyle = '#5a8f3a'; ctx.beginPath(); ctx.ellipse(0, 0, 0.7, 0.22, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#5a8f3a'; ctx.lineWidth = 0.12; ctx.beginPath(); ctx.moveTo(-0.6, 0); ctx.quadraticCurveTo(-1.2, 0.3 * Math.sin(t + c.ph), -1.7, 0.1); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0.75, -0.02, 0.17, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
   draw(ctx, h, t, cam, view) {
     if (!h || h.mini) return;
     const s = cam.s, px = (p) => p / s; // convert screen pixels → world yards (keeps flyers visible when zoomed out)
+    for (const c of this.critters(h)) if (c.x > view.x0 - 10 && c.x < view.x1 + 10 && c.y > view.y0 - 10 && c.y < view.y1 + 10) this.critter(ctx, c, t, px);
     const wind = windAt(h, t);
     const cfg = THEME_SKY[h.theme] || THEME_SKY.tropical;
     // drifting cloud shadows (always), moving with the wind
@@ -393,16 +447,13 @@ export class Sky {
       const bx = x - dir * row * size * 1.4, by = y + sideK * row * size * 1.1 + Math.sin(t * 2 + i) * size * 0.3;
       // shadow on the course
       ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.beginPath(); ctx.ellipse(bx + alt * 0.4, by + alt * 0.5, size * 0.5, size * 0.25, 0, 0, TAU); ctx.fill();
-      this.bird(ctx, bx, by - alt * 0.38, size, t * (e.kind === 'dragonfly' ? 30 : 10) + i, cols[i % cols.length], dir, e.kind);
+      this.bird(ctx, bx, by - alt * 0.38, size, t * 10 + i, cols[i % cols.length], dir, e.kind);
     }
   }
   bird(ctx, x, y, s, ph, col, dir, kind) {
     const flap = Math.sin(ph) * 0.6;
     ctx.save(); ctx.translate(x, y); ctx.scale(dir, 1);
-    if (kind === 'dragonfly') {
-      ctx.fillStyle = col; ctx.fillRect(-s * 0.5, -s * 0.06, s, s * 0.12);
-      ctx.fillStyle = 'rgba(200,240,255,0.6)'; for (const k of [-1, 1]) { ctx.beginPath(); ctx.ellipse(0, k * s * 0.25 * (1 + flap * 0.3), s * 0.35, s * 0.12, 0, 0, TAU); ctx.fill(); }
-    } else {
+    {
       ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.2, s * 0.16); ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(-s * 0.6, -s * flap * 0.6); ctx.quadraticCurveTo(-s * 0.25, -s * 0.15 - s * flap * 0.3, 0, 0); ctx.quadraticCurveTo(s * 0.25, -s * 0.15 - s * flap * 0.3, s * 0.6, -s * flap * 0.6); ctx.stroke();
       ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(s * 0.05, s * 0.02, s * 0.2, s * 0.09, 0, 0, TAU); ctx.fill();
@@ -446,32 +497,18 @@ export class Sky {
     ctx.beginPath(); ctx.arc(-size * 0.75, 0, size * 0.1, a, a + 2); ctx.stroke();
     ctx.restore();
   }
-  ufo(ctx, h, e, u, t, px) {
-    // zooms in, hovers over the green with its tractor beam, zig-zags, then warps away
-    const g = h.pin, size = Math.max(6, px(64));
-    let x, y;
-    const W = h.w;
-    if (u < 0.25) { const k = ease(u / 0.25); x = (e.side > 0 ? -100 : W + 100) * (1 - k) + g.x * k; y = (e.y) * (1 - k) + (g.y + 14) * k; }
-    else if (u < 0.65) { x = g.x + Math.sin(t * 2.2) * 6; y = g.y + 14 + Math.cos(t * 1.7) * 3; }
-    else if (u < 0.85) { const k = (u - 0.65) / 0.2; x = g.x + Math.sin(k * 12) * 30 * k; y = g.y + 14 - k * 40; }
-    else { const k = ease((u - 0.85) / 0.15); x = g.x + (e.side > 0 ? 1 : -1) * k * (W + 200); y = g.y - 26 - k * 80; }
-    const hover = u >= 0.25 && u < 0.65, alt = 26;
-    if (hover) { // tractor beam onto the green
-      const bg = ctx.createLinearGradient(0, y - alt * 0.38, 0, y + alt * 0.2);
-      bg.addColorStop(0, 'rgba(125,249,255,0.5)'); bg.addColorStop(1, 'rgba(125,249,255,0.05)');
-      ctx.fillStyle = bg; ctx.beginPath(); ctx.moveTo(x - size * 0.2, y - alt * 0.38); ctx.lineTo(x - size * 0.6, y + 2); ctx.lineTo(x + size * 0.6, y + 2); ctx.lineTo(x + size * 0.2, y - alt * 0.38); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = `rgba(125,249,255,${0.4 + 0.3 * Math.sin(t * 8)})`; ctx.lineWidth = px(2); ctx.beginPath(); ctx.ellipse(x, y + 2, size * 0.6, size * 0.18, 0, 0, TAU); ctx.stroke();
+  ducks(ctx, h, e, u, t, px) {
+    // a mother duck and ducklings paddling across open water, leaving little wakes
+    if (!e.spot) { for (let i = 0; i < 60 && !e.spot; i++) { const x = e.r() * h.w, y = e.r() * h.h; if (surfaceAt(h, x, y) === 'water' && surfaceAt(h, x + 14, y) === 'water' && surfaceAt(h, x - 14, y) === 'water') e.spot = { x, y, d: e.r() < 0.5 ? 1 : -1 }; } if (!e.spot) e.spot = { none: true }; }
+    if (e.spot.none) return;
+    const size = Math.max(0.9, px(9));
+    for (let k = 0; k < 5; k++) {
+      const x = e.spot.x + e.spot.d * (u * 24 - 12 - k * size * 1.6), y = e.spot.y + Math.sin(t * 2 + k) * 0.3, s = k ? size * 0.6 : size;
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = px(1.2); ctx.beginPath(); ctx.moveTo(x - e.spot.d * s * 2, y - s * 0.8); ctx.lineTo(x - e.spot.d * s * 0.4, y); ctx.lineTo(x - e.spot.d * s * 2, y + s * 0.8); ctx.stroke();
+      ctx.fillStyle = k ? '#e8c96a' : '#7a5a3a'; ctx.beginPath(); ctx.ellipse(x, y, s * 0.6, s * 0.38, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = k ? '#d9b84f' : '#2f7a3a'; ctx.beginPath(); ctx.arc(x + e.spot.d * s * 0.45, y - s * 0.1, s * 0.25, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#f39c12'; ctx.fillRect(x + e.spot.d * s * 0.62 - (e.spot.d < 0 ? s * 0.18 : 0), y - s * 0.12, s * 0.18, s * 0.1);
     }
-    ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.beginPath(); ctx.ellipse(x + 8, y + 10, size * 0.5, size * 0.15, 0, 0, TAU); ctx.fill();
-    ctx.save(); ctx.translate(x, y - alt * 0.38); ctx.rotate(Math.sin(t * 3) * 0.08);
-    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 0.9); glow.addColorStop(0, 'rgba(125,249,255,0.45)'); glow.addColorStop(1, 'rgba(125,249,255,0)');
-    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(0, 0, size * 0.9, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#9aa4c7'; ctx.beginPath(); ctx.ellipse(0, 0, size * 0.5, size * 0.16, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#c9d1ec'; ctx.beginPath(); ctx.ellipse(0, -size * 0.04, size * 0.5, size * 0.08, 0, Math.PI, 0); ctx.fill();
-    ctx.fillStyle = 'rgba(125,249,255,0.85)'; ctx.beginPath(); ctx.ellipse(0, -size * 0.1, size * 0.2, size * 0.16, 0, Math.PI, 0); ctx.fill();
-    ctx.fillStyle = '#5bd65b'; ctx.beginPath(); ctx.arc(0, -size * 0.14, size * 0.05, 0, TAU); ctx.fill(); // little green pilot
-    for (let i = 0; i < 7; i++) { const a = (i / 7) * TAU + t * 3; ctx.fillStyle = (Math.floor(t * 8) + i) % 2 ? '#ffd32a' : '#ff6bcb'; ctx.beginPath(); ctx.arc(Math.cos(a) * size * 0.42, Math.sin(a) * size * 0.08 + size * 0.03, size * 0.04, 0, TAU); ctx.fill(); }
-    ctx.restore();
   }
   dolphins(ctx, h, e, u, t, px) {
     // find a patch of open water and have a pod leap out of it

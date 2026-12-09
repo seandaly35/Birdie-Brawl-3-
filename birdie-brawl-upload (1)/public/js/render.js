@@ -2,6 +2,7 @@
 import { moverState, BALL_R, GRAVITY, mulberry32, SURF, windAt } from '/shared/physics.js';
 import { shade } from './avatar.js';
 import { SCENIC_PALETTES, EXTRA_SURF_COLORS, drawSceneTree, drawLandmark, drawBackdrop, GreenReader, Sky } from './scenery.js';
+import { Crowd } from './crowd.js';
 
 const TAU = Math.PI * 2;
 const Z_LIFT = 0.38; // how far up the screen a ball in the air is drawn per yard of height
@@ -11,7 +12,7 @@ const PALETTES = {
   desert: { rough: '#c9b06a', fairway: '#a9d36b', green: '#c0ea80', fringe: '#b2dc74', tee: '#b8e07a', sand: '#f7dc9a', beach: '#f2d8a0', water: '#36c9c2', deep: '#1ea29c', waste: '#e9c47e', rock: '#b4836a', oob: '#c4a065', void: '#321', bg: '#e9c47e' },
   mountain: { rough: '#3e8f4c', fairway: '#6dc55c', green: '#92e27e', fringe: '#7fd46c', tee: '#7ed866', sand: '#ebdaa6', beach: '#ebdaa6', water: '#4aa6e2', deep: '#2b7fc0', waste: '#9c8f6e', rock: '#8a8478', oob: '#2f6d3b', void: '#2b2f3a', bg: '#3b8a48' },
   city: { rough: '#5fae5a', fairway: '#62d466', green: '#3fe07a', fringe: '#55d070', tee: '#6be06b', sand: '#e6d39a', beach: '#e6d39a', water: '#38d0ff', deep: '#1aa8e0', waste: '#999', rock: '#888', roof: '#8d96a8', roofB: '#a19a8c', oob: '#1b2033', void: '#141a2e', bg: '#141a2e' },
-  fantasy: { rough: '#62cf86', fairway: '#8df0a2', green: '#c4f4ff', fringe: '#a6f0c0', tee: '#9cf0a8', sand: '#ffe3f1', beach: '#ffe3f1', water: '#6fe0ff', deep: '#3bb6ff', waste: '#ccc', rock: '#9a86c8', bridge: '#b07a42', oob: '#2a1a55', void: '#2a1a55', bg: '#2a1a55' },
+  fantasy: { rough: '#5fae55', fairway: '#83d566', green: '#a3e87c', fringe: '#93dc70', tee: '#8edc6a', sand: '#efe2b8', beach: '#e9dcae', water: '#3b97c9', deep: '#22729f', waste: '#ccc', rock: '#8d8a84', bridge: '#9b6a3a', oob: '#3b97c9', void: '#2d6f95', bg: '#3b97c9' },
   mini: { rough: '#2f8f46', fairway: '#36c06a', green: '#19c37d', fringe: '#19c37d', tee: '#ffffff', sand: '#f7df9e', water: '#38c8ff', deep: '#1a98e0', carpet: '#19c37d', oob: '#2b7a3d', void: '#123', bg: '#2b7a3d' },
 };
 
@@ -52,6 +53,7 @@ export class Renderer {
     this.safeTop = 0; this.safeBottom = 0;
     this.greenReader = new GreenReader();
     this.sky = new Sky();
+    this.crowd = new Crowd();
     this.greenRead = false; // full green-reading overlay (arrows, highs & lows) — on when zoomed to the green
     initPatterns();
     this.resize();
@@ -67,6 +69,7 @@ export class Renderer {
     this.hole = hole;
     this.pal = { ...EXTRA_SURF_COLORS, ...(PALETTES[hole.theme] || PALETTES.tropical) };
     if (this.greenReader.cache?.id !== hole.id) this.greenReader.cache = null;
+    if (!this.thumb && this.crowd.h?.id !== hole.id) this.crowd.setHole(hole, (navigator.hardwareConcurrency || 8) <= 4 ? 'low' : 'high');
     if (hole.mini && hole.feltColor) this.pal.carpet = hole.feltColor;
     this.particles = []; this.texts = [];
     const rng = rngFor(hole.id);
@@ -180,6 +183,12 @@ export class Renderer {
     const balls = frame.balls || [];
     for (const b of balls) this.drawBallShadow(b);
     for (const b of balls) if (b.z < 3) this.drawBall(b, t);
+    if (!this.thumb) { // tournament galleries: under the trees, balls and pin so they never hide the action
+      this.crowd.frameTime(frame.dt || 0.016);
+      this.crowd.drawBase(ctx, this.view, s, t);
+      this.crowd.drawPeople(ctx, this.view, s, t);
+      this.crowd.drawTop(ctx, this.view, s, t);
+    }
     this.drawTrees(t, frame.dt || 0.016);
     for (const it of h.scenery || []) drawLandmark(ctx, it, t, s);
     this.drawBoxes(t);
@@ -342,7 +351,7 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 0.5; ctx.setLineDash([3, 7]);
       for (let y = Math.floor(v.y0 / 6) * 6; y < v.y1; y += 6) { ctx.beginPath(); for (let x = v.x0; x <= v.x1; x += 4) ctx.lineTo(x, y + Math.sin(x * 0.18 + t * 1.6 + y) * 1); ctx.stroke(); }
       ctx.setLineDash([]);
-      for (const s of h.shapes) if (s.kind === 'isle') { // turquoise shallows around each island
+      for (const s of h.shapes) if (s.kind === 'isle' || (s.kind === 'island' && s.g === 'ellipse')) { // shallows around each island
         const g = ctx.createRadialGradient(s.x, s.y, Math.min(s.rx, s.ry), s.x, s.y, Math.max(s.rx, s.ry) + 16);
         g.addColorStop(0, 'rgba(160,250,240,0.75)'); g.addColorStop(1, 'rgba(160,250,240,0)');
         ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(s.x, s.y, s.rx + 16, s.ry + 16, s.rot || 0, 0, TAU); ctx.fill();
@@ -683,11 +692,6 @@ export class Renderer {
             ctx.fillStyle = 'rgba(200,220,255,0.45)'; ctx.beginPath(); ctx.ellipse(x, y, 1, 0.35, t * 30, 0, TAU); ctx.fill();
           }
           ctx.fillStyle = Math.sin(t * 8) > 0 ? '#22c55e' : '#ef4444'; ctx.beginPath(); ctx.arc(0, 0.9, 0.25, 0, TAU); ctx.fill();
-        } else if (k === 'ufo') {
-          ctx.fillStyle = 'rgba(125,249,255,0.18)'; ctx.beginPath(); ctx.moveTo(-1.5, 0); ctx.lineTo(-3.5, lift); ctx.lineTo(3.5, lift); ctx.lineTo(1.5, 0); ctx.fill();
-          ctx.fillStyle = '#a5b4fc'; ctx.beginPath(); ctx.ellipse(0, 0, 3.2, 1.2, 0, 0, TAU); ctx.fill();
-          ctx.fillStyle = '#7df9ff'; ctx.beginPath(); ctx.ellipse(0, -0.6, 1.4, 1, 0, Math.PI, 0); ctx.fill();
-          for (let i = 0; i < 5; i++) { ctx.fillStyle = (Math.floor(t * 6) + i) % 2 ? '#ffd32a' : '#ff6bcb'; ctx.beginPath(); ctx.arc(-2.4 + i * 1.2, 0.3, 0.25, 0, TAU); ctx.fill(); }
         } else if (k === 'cart') {
           ctx.rotate(Math.atan2(st.vy || 0, st.vx || 1));
           ctx.fillStyle = '#fafafa'; ctx.beginPath(); ctx.roundRect(-m.hw, -m.hh, m.hw * 2, m.hh * 2, 0.4); ctx.fill();
@@ -709,10 +713,13 @@ export class Renderer {
           ctx.fillStyle = '#f5f5f4'; ctx.beginPath(); ctx.ellipse(0, 0, 1.4, 0.8, 0, 0, TAU); ctx.fill();
           ctx.fillStyle = '#e7e5e4'; ctx.beginPath(); ctx.arc(1.4, 0, 0.55, 0, TAU); ctx.fill();
           ctx.strokeStyle = '#57534e'; ctx.lineWidth = 0.2; ctx.beginPath(); ctx.arc(1.6, -0.5, 0.4, Math.PI, 0); ctx.arc(1.6, 0.5, 0.4, 0, Math.PI); ctx.stroke();
-        } else if (k === 'robot') {
-          ctx.fillStyle = '#94a3b8'; ctx.fillRect(-m.hw, -m.hh, m.hw * 2, m.hh * 2);
-          ctx.fillStyle = '#1e293b'; ctx.fillRect(-m.hw * 0.7, -m.hh * 0.4, m.hw * 1.4, m.hh * 0.5);
-          ctx.fillStyle = Math.sin(t * 5) > 0 ? '#f43f5e' : '#fb7185'; ctx.fillRect(-m.hw * 0.5 + Math.sin(t * 3) * m.hw * 0.3, -m.hh * 0.3, m.hw * 0.4, m.hh * 0.3);
+        } else if (k === 'servicecart' || k === 'robot') { // rooftop maintenance cart (utility vehicle)
+          ctx.rotate(Math.atan2(st.vy || 0, st.vx || 1));
+          ctx.fillStyle = '#f2f2f2'; ctx.beginPath(); ctx.roundRect(-m.hw, -m.hh, m.hw * 2, m.hh * 2, 0.3); ctx.fill();
+          ctx.fillStyle = '#e67e22'; ctx.fillRect(-m.hw, -m.hh * 0.25, m.hw * 2, m.hh * 0.5);
+          ctx.fillStyle = '#7f8c8d'; ctx.fillRect(-m.hw * 0.9, -m.hh * 0.8, m.hw * 0.9, m.hh * 1.6);
+          ctx.fillStyle = '#111'; for (const [x, y] of [[-0.9, -1.1], [0.9, -1.1], [-0.9, 1.1], [0.9, 1.1]]) ctx.fillRect(x - 0.3, y - 0.12, 0.6, 0.24);
+          ctx.fillStyle = Math.sin(t * 6) > 0 ? '#ffb000' : '#ff7a00'; ctx.beginPath(); ctx.arc(m.hw * 0.5, 0, 0.22, 0, TAU); ctx.fill();
         } else if (k === 'block') {
           ctx.fillStyle = '#ffd32a'; ctx.fillRect(-m.hw, -m.hh, m.hw * 2, m.hh * 2);
           ctx.strokeStyle = '#111'; ctx.lineWidth = 0.25;

@@ -8,16 +8,18 @@ Real-time multiplayer golf for you and your friends. Create a private room, drop
 - **Rooms:** 5-letter codes and invite links (`/r/CODE`), 1–8 players, no sign-up. You can join late in a match. The host role passes to someone else if the host leaves.
 - **Reconnects:** if you refresh, lose signal or switch apps, you go right back into your spot. A player who drops out never holds up the hole.
 - **🏆 The Birdie Cup (team mode):** a Ryder Cup–style competition. Red and Blue teams are drawn at random when the host presses START CUP, with a reveal animation. Each round uses a different format: Fourball (best ball), Foursomes (alternate shot, one shared ball), Scramble (teammates choose the best shot), Singles, Longest Drive, and a Closest to the Pin championship finale (always the last event). Chaos Cup adds Stroke Play and Team Knockout. Scoring is match play (win = 1 point, halve = ½), partners rotate between rounds, and a tied Cup goes to a sudden-death playoff. There's a live Cup scoreboard, team chat, power-ups for the trailing team, and an MVP with per-player win-loss-halve records. Needs 2, 4, 6 or 8 players.
-- **11 courses:** Tropical Paradise, Desert Dunes, Mountain Peaks, City Rooftops, Fantasy Isles, plus Coastal Cliffs, Alpine Summit, Jungle Expedition, Desert Canyon, Island Paradise and The Championship Course (and Mini Mayhem for mini golf).
+- **11 courses:** Tropical Paradise, Desert Dunes, Mountain Peaks, City Rooftops, Lakeside Isles, plus Coastal Cliffs, Alpine Summit, Jungle Expedition, Desert Canyon, Island Paradise and The Championship Course (and Mini Mayhem for mini golf).
 - **Realistic greens:** contoured greens (tiers, ridges, crowns, hollows) with their own speed, firmness and moisture; spin, landing angle, slope and wind decide whether the ball bites, spins back, checks, hops, releases or runs through. Zoom to the green (🔍 / Z / pinch) to read it.
 - **No power-ups:** pure skill.
+- **PGA Tour-style atmosphere:** every hole is dressed like a tournament from its real layout — grandstands (a horseshoe stadium on signature holes, a full stadium round the Championship 17th island green), hospitality tents, VIP suites, TV towers, live scoreboards, tee signs, sponsor boards, gallery ropes, walkways and spectator boats at island venues. Crowds line fairways, ring greens and pack tee boxes, react to great shots, close approaches, long putts, hole-outs, water balls and match wins (with synthesized applause/cheers on a quieter audio channel), identically for every player. Visual only — they never touch the ball.
+- **Realistic scenery only:** birds, planes, TV helicopters, hot-air balloons, dolphins, whales, ducks, deer, herons and other native wildlife. No UFOs or fantasy objects.
 - **5 more modes:** Classic stroke play (3/6/9/18 holes), Battle (a race to hole out with double points on the last hole), Closest to the Pin, Longest Drive, and Mini Golf.
 - **6 courses:**
   - Tropical Paradise: ocean, beaches, lagoons, palms, a golf cart
   - Desert Dunes: island fairways, cacti, rocks, fast greens, tumbleweeds
   - Mountain Peaks: elevated tees, ravines, heavy slopes, strong wind
   - City Rooftops: carry the gaps between roofs, with AC units, pools, drones and robots
-  - Fantasy Isles: floating islands, bridges, jump and boost pads, portals, windmills, UFOs, ice greens
+  - Lakeside Isles: island fairways in a big lake linked by wooden footbridges, willows, swans and herons
   - Mini Mayhem: windmills, ramps over moats, tunnels, bumpers, sliders
 - **Golf:** par 3/4/5 holes, 6 clubs, wind, sand, rough, water, out of bounds, sloped greens, and moving obstacles. Each shot gets a feedback message.
 - **Social:** room chat, quick trash-talk lines, emotes that float over your ball, and a live leaderboard. You can watch friends aim and fly their shots in real time. There are hole-in-one fireworks, a podium with confetti, end-of-match awards, course records and your match history.

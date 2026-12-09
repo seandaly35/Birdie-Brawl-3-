@@ -1,7 +1,7 @@
 // Birdie Brawl — client app: screens, networking, input, game loop.
 import { Renderer, flightArc, hexA } from './render.js';
 import { drawAvatar, avatarCanvas, COLORS, HATS, FACES } from './avatar.js';
-import { sfx, unlockAudio, isMuted, setMuted } from './audio.js';
+import { sfx, crowd, unlockAudio, isMuted, setMuted, crowdMuted, setCrowdMuted } from './audio.js';
 import { SwingMeter } from './swing.js';
 import { CLUBS, CLUB_ORDER, surfaceAt, SURF, predictLanding, lieMultiplier, puttMax, puttPowerFor, windAt, windLevel, windPeak, slopeAt, greenWords } from '/shared/physics.js';
 import { COURSES, MODES, FULL_COURSES, NEW_COURSES, getHole } from '/shared/courses.js';
@@ -345,6 +345,7 @@ function initSocial() {
   $('#m-lobby').onclick = () => { closeMenu(); if (confirm('End the match for everyone and go back to the lobby?')) emit('game:lobby'); };
   $('#m-howto').onclick = () => { closeMenu(); openModal('howto'); };
   $('#m-sound').onclick = () => { setMuted(!isMuted()); updateSoundBtn(); };
+  $('#m-crowd').onclick = () => { setCrowdMuted(!crowdMuted()); updateSoundBtn(); };
   $('#modal-x').onclick = () => $('#modal').classList.add('hidden');
   $('#modal').onclick = (e) => { if (e.target.id === 'modal') $('#modal').classList.add('hidden'); };
   $('#btn-view').onclick = () => { S.camMode = S.camMode === 'overview' ? 'auto' : 'overview'; frameCamera(true); sfx.click(); };
@@ -352,7 +353,7 @@ function initSocial() {
   $('#greeninfo').onclick = () => { toggleGreenZoom(); sfx.click(); };
   updateSoundBtn();
 }
-function updateSoundBtn() { $('#m-sound').textContent = isMuted() ? '🔇 Sound: Off' : '🔊 Sound: On'; }
+function updateSoundBtn() { $('#m-sound').textContent = isMuted() ? '🔇 Sound: Off' : '🔊 Sound: On'; $('#m-crowd').textContent = crowdMuted() ? '🏟️ Crowd noise: Off' : '🏟️ Crowd noise: On'; }
 function openMenu() {
   document.querySelectorAll('.host-only').forEach((b) => b.classList.toggle('hidden', !isHost() || S.screen !== 'game'));
   $('#menu').classList.remove('hidden');
@@ -367,7 +368,7 @@ async function openModal(kind) {
       <p><b>Aim:</b> tap or drag on the course to pick the exact spot you want the ball to land (or, with the putter, stop). The dotted arc shows the flight, wind included. Only you can see your aim.</p>
       <p><b>Swing (2 taps):</b> press <b>START SWING</b>. <b>① Direction:</b> a marker slides left ↔ right; tap when it's in the green <b>CENTER</b> to hit your line exactly. Tapping in LEFT/RIGHT bends the shot a little that way, FAR LEFT/RIGHT a lot. <b>② Power:</b> a needle then sweeps the power bar; tap in the green <b>PERFECT</b> zone to reach the spot you aimed at. <b>GOOD</b> is close, <b>CONTROLLED</b> (early) comes up short, <b>OVERSWING</b> (late) goes long with a hook or slice.</p>
       <p><b>Clubs:</b> the ★ club is recommended for your distance. Driver goes farthest; wedges stop fast; the putter rolls along the ground.</p>
-      <ul><li>🏖️ Bunkers & rough eat distance and accuracy</li><li>🌊 Water / out of bounds = +1 penalty, replay from your last spot</li><li>➰ Arrows on greens show the slope — the ball will break that way</li><li>🌬️ Wind is a big deal: it pushes the ball the whole time it's in the air (and a little as it rolls). Check the wind box (speed, LIGHT → EXTREME, gusts) and aim upwind. Gusts come and go, the same for everyone.</li><li>⛳ Greens: every green has its own speed (stimp), firmness and moisture — check the ⛳ box next to the wind. High, spinning wedges bite (and can spin back on soft greens); low, fast shots skip and release; downhill landings run out, uphill ones hold; side slopes kick the ball. No two landings are exactly alike.</li><li>🔍 Tap <b>🔍 GREEN</b> (or press Z) before your shot to zoom in and read the green: contour lines, shading, downhill arrows (white gentle · yellow medium · red steep), highs and lows. Pinch or scroll to zoom by hand; tap 🔍 again to go back. Only you see your view.</li><li>🚫 No power-ups or boosts — it's all skill, club choice, wind and reading the greens.</li><li>🌀 Pads, portals, windmills & drones keep moving — time your shot!</li></ul>
+      <ul><li>🏖️ Bunkers & rough eat distance and accuracy</li><li>🌊 Water / out of bounds = +1 penalty, replay from your last spot</li><li>➰ Arrows on greens show the slope — the ball will break that way</li><li>🌬️ Wind is a big deal: it pushes the ball the whole time it's in the air (and a little as it rolls). Check the wind box (speed, LIGHT → EXTREME, gusts) and aim upwind. Gusts come and go, the same for everyone.</li><li>⛳ Greens: every green has its own speed (stimp), firmness and moisture — check the ⛳ box next to the wind. High, spinning wedges bite (and can spin back on soft greens); low, fast shots skip and release; downhill landings run out, uphill ones hold; side slopes kick the ball. No two landings are exactly alike.</li><li>🔍 Tap <b>🔍 GREEN</b> (or press Z) before your shot to zoom in and read the green: contour lines, shading, downhill arrows (white gentle · yellow medium · red steep), highs and lows. Pinch or scroll to zoom by hand; tap 🔍 again to go back. Only you see your view.</li><li>🚫 No power-ups or boosts — it's all skill, club choice, wind and reading the greens.</li><li>🏟️ Tournament galleries: the crowd applauds when you find the green, cheers close approaches and roars for long putts, chip-ins and aces. Everyone hears the same reaction. Turn the crowd noise off in the ☰ menu if you prefer.</li><li>🌀 Moving obstacles (mini-golf windmills &amp; tunnels, rooftop drones &amp; service carts) keep moving — time your shot!</li></ul>
       <p><b>Everyone plays at the same time</b> — you'll see your friends' balls fly in real time. The hole ends when everyone's holed out.</p>
       <p><b>🏆 The Birdie Cup:</b> Red vs Blue teams are drawn at random. Each round uses a different format: Fourball (best ball), Foursomes (alternate shot with one shared ball), Scramble (pick the best shot), Singles, Closest to the Pin and Longest Drive. Win a match for 1 point, halve it for ½. A tie goes to a sudden-death playoff.</p>
       <p><b>Modes:</b> Classic (lowest strokes), Battle (race — finishing order scores points, last hole is double), Closest to the Pin, Longest Drive, Mini Golf.</p>
@@ -500,7 +501,7 @@ const FUNNY = {
   water: ['{n} went fishing 🎣', '{n} found the water. Again. 🐟', 'Splash! {n}\'s ball sleeps with the fishes', '{n} is trying to skip stones 🪨'],
   oob: ['{n} hit it to another zip code 📮', '{n}\'s ball has left the chat 👋', 'Bye bye ball — {n} 🛸'],
   tree: ['{n} vs. tree: tree wins 🌳', 'BONK! {n} found the timber 🪵', '{n} is a lumberjack now 🪓'],
-  drone: ['{n} took out a drone 🚁💥', '{n} hit the UFO 👽'],
+  drone: ['{n} took out a drone 🚁💥', '{n} clipped a delivery drone 🚁'],
   lip: ['{n} lipped out 😩', 'So close, {n}! 😬'],
   whiff: ['{n} whiffed it 💨😂'],
 };
@@ -544,6 +545,7 @@ function finishAnim(ball, interrupted = false) {
   } else {
     ball.x = a.pos.x; ball.y = a.pos.y;
   }
+  crowdReaction(a);
   if (a.result === 'holed') {
     ball.hidden = mode !== 'ctp';
     const ace = a.strokes === 1;
@@ -575,6 +577,26 @@ function finishAnim(ball, interrupted = false) {
   if (mine || myB) { S.clubManual = false; recommendClub(); resetAim(); frameCamera(); renderHud(); }
   if (myB && !mine && a.shared && a.turn === S.me?.id && !a.done) { toast('🔁 Your shot! Partner set you up', 'info'); sfx.powerup(); }
 }
+// ---- the gallery reacts (same shot data + same playback on every screen → same reaction for everyone)
+function cheer(level, x, y, dur) { R.crowd.react(level, x, y, holeNow(), dur); crowd.react(level); }
+function crowdReaction(a) {
+  const h = S.hole; if (!h || !a.path?.length) return;
+  const st = { x: a.path[0][0], y: a.path[0][1] }, end = a.pos, pin = h.pin;
+  const dPin = Math.hypot(end.x - pin.x, end.y - pin.y), fromPin = Math.hypot(st.x - pin.x, st.y - pin.y);
+  const onGreen = SURF[surfaceAt(h, end.x, end.y)]?.green, putt = a.club === 'putter';
+  if (a.result === 'holed') {
+    const big = a.strokes === 1 || fromPin > 8 || !SURF[surfaceAt(h, st.x, st.y)]?.green; // ace, long putt, chip-in / hole-out
+    const good = a.label && /Birdie|Eagle|Albatross|Condor|Unreal/.test(a.label);
+    return cheer(big ? 3 : good ? 2 : 1, pin.x, pin.y, a.strokes === 1 ? 6 : undefined);
+  }
+  if (a.result === 'water' || a.result === 'oob') { const l = a.landing || end; R.crowd.react(1, l.x, l.y, holeNow(), 1.2); crowd.groan(); return; }
+  if (h.drive) { if ((a.yards || a.drive || 0) > 285 && !a.foul) cheer(2, end.x, end.y); else if (a.meter?.perfect) cheer(1, st.x, st.y); return; }
+  if (putt) { if (dPin < 0.7 && fromPin > 3) { crowd.ooh(); R.crowd.react(1, pin.x, pin.y, holeNow(), 1.4); } return; } // lipped out / so close
+  if (onGreen && dPin < 3) return cheer(3, end.x, end.y);        // stuck it to tap-in range
+  if (onGreen && dPin < 8 || a.events?.some((e) => e.green === 'spinback')) return cheer(2, end.x, end.y);
+  if (onGreen) return cheer(1, end.x, end.y);                    // found the green: polite applause
+  if (a.tee && a.meter?.perfect && (a.drive || 0) > 250) return cheer(1, st.x, st.y);
+}
 function isCupCtp() { const f = S.room?.cup?.round && CUP_FORMATS[S.room.cup.round.format]; return !!(f?.ctp && S.hole?.ctp); }
 function renderCtpLive() {
   let box = $('#ctp-live');
@@ -605,7 +627,7 @@ function shotFeedback(a) {
   if (a.club !== 'putter' && a.power < 0.08) { msg = 'Whiff?! 😂'; kind = 'bad'; }
   else if (a.drive) { msg = `${a.drive} yd drive${a.drive > 290 ? '! 💥' : ''}`; kind = a.drive > 270 ? 'good' : 'info'; }
   if (a.events.some((e) => e.type === 'tree')) { msg = 'BONK! Timber! 🌳'; kind = 'bad'; }
-  else if (a.events.some((e) => e.type === 'mover' && (e.kind === 'drone' || e.kind === 'ufo'))) { msg = 'You hit a ' + (a.events.find((e) => e.type === 'mover').kind) + '! 🛸'; kind = 'bad'; }
+  else if (a.events.some((e) => e.type === 'mover' && (e.kind === 'drone'))) { msg = 'You hit a ' + (a.events.find((e) => e.type === 'mover').kind) + '! 🛸'; kind = 'bad'; }
   else if (a.events.some((e) => e.type === 'lip')) { msg = 'Lipped out! 😩'; kind = 'bad'; }
   else if (surf === 'sand') { msg = (msg ? msg + ' · ' : '') + 'Bunkered 🏖️'; kind = 'bad'; }
   else if (s?.green && a.club !== 'putter') { const d = Math.hypot(S.hole.pin.x - a.pos.x, S.hole.pin.y - a.pos.y); msg = d < 3 ? `Stuck it! ${Math.round(d * 3)} ft 🎯` : 'On the green! ⛳'; kind = 'good'; }
@@ -635,7 +657,7 @@ function fireEvent(ball, a, e) {
     case 'tree': R.burst(e.x, e.y, 'leaves'); R.shakeTree(e.x, e.y); if (loud) sfx.bonk(); R.floatText(e.x, e.y, 'BONK!', '#ffd32a', 20); if (!mine) feed(funny('tree', player(a.pid)?.name || '?')); break;
     case 'wall': case 'box': R.burst(e.x, e.y, 'spark'); if (loud) sfx.wall(); break;
     case 'bumper': R.burst(e.x, e.y, 'sparkle'); if (loud) sfx.boing(); break;
-    case 'mover': R.burst(e.x, e.y, 'spark'); if (loud) sfx.bonk(); if (e.kind === 'drone' || e.kind === 'ufo') { R.floatText(e.x, e.y, 'CLANG!', '#7df9ff', 20); if (!mine) feed(funny('drone', player(a.pid)?.name || '?')); } break;
+    case 'mover': R.burst(e.x, e.y, 'spark'); if (loud) sfx.bonk(); if (e.kind === 'drone') { R.floatText(e.x, e.y, 'CLANG!', '#7df9ff', 20); if (!mine) feed(funny('drone', player(a.pid)?.name || '?')); } break;
     case 'cup': case 'dunk': R.burst(e.x, e.y, 'cup', player(a.pid)?.avatar.color); if (loud) sfx.cup(); if (e.type === 'dunk') R.floatText(e.x, e.y, 'SLAM DUNK!', '#ffd32a', 24); break;
     case 'lip': if (loud) sfx.wall(); R.floatText(e.x, e.y, 'LIP OUT', '#ff9f1a', 18); if (!mine) feed(funny('lip', player(a.pid)?.name || '?')); break;
     case 'jump': if (loud) sfx.jump(); R.floatText(e.x, e.y, 'WHEE!', '#ff9f1a', 18); break;
@@ -754,8 +776,7 @@ function renderGreenUi() {
   $('#btn-zoom').classList.toggle('on', S.camMode === 'green'); $('#btn-zoom').classList.toggle('hidden', !!(S.hole && (S.hole.drive || S.hole.mini))); renderGreenInfo(); renderGreenRead(); }
 R.sky.onEvent = (type) => {
   if (S.screen !== 'game') return;
-  if (type === 'ufo') { feed('👽 UFO sighting over the green!'); sfx.perfect?.(); }
-  else if (type === 'whale') feed('🐋 Whale spotted off the cliffs!');
+  if (type === 'whale') feed('🐋 Whale spotted off the cliffs!');
 };
 
 function cameraTick() {
@@ -1015,6 +1036,9 @@ function scoreText(p, mode) {
 }
 function renderBoard() {
   const st = S.room; if (!st) return;
+  // the on-course scoreboards show the room's real standings
+  R.crowd.boardData = st.cup ? [{ n: 'TEAM RED', v: fmtPts(st.cup.points?.R ?? 0) }, { n: 'TEAM BLUE', v: fmtPts(st.cup.points?.B ?? 0) }]
+    : (st.standings || []).slice(0, 4).map((s) => { const p = player(s.pid); return p ? { n: p.name, v: scoreText(p, st.settings.mode) } : null; }).filter(Boolean);
   if (st.cup) return renderCupBoard();
   const board = $('#board'); board.innerHTML = '';
   board.classList.toggle('collapsed', S.boardCollapsed);
@@ -1225,14 +1249,14 @@ socket.on('aim', (a) => { if (a.preparing) S.preparing.set(a.pid, performance.no
 socket.on('hole:end', (d) => {
   S.room.phase = 'holeEnd';
   hideChoose();
-  if (d.cup) { setTimeout(() => showCupHoleEnd(d), 600); return; }
+  if (d.cup) { if (S.hole) cheer(2, S.hole.pin.x, S.hole.pin.y); setTimeout(() => showCupHoleEnd(d), 600); return; } // a match point decided
   setTimeout(() => { if (S.room?.phase === 'holeEnd' || S.room?.phase === 'finished') showHoleEnd(d); }, 600);
   if (d.last) return;
 });
-socket.on('game:end', (res) => { setTimeout(() => (res.cup ? showCupFinal(res) : showFinal(res)), res.cup ? 300 : 1200); });
+socket.on('game:end', (res) => { if (S.hole) cheer(3, S.hole.pin.x, S.hole.pin.y, 7); setTimeout(() => (res.cup ? showCupFinal(res) : showFinal(res)), res.cup ? 300 : 1200); }); // the winner: standing ovation
 socket.on('cup:teams', (t) => { show('game'); S.hole = null; $('#screen-game').classList.add('nohole'); showReveal(t); });
 socket.on('cup:round', (r) => { show('game'); S.hole = null; $('#screen-game').classList.add('nohole'); renderCupBar(); showRoundIntro(r); });
-socket.on('cup:roundEnd', (r) => { $('#screen-game').classList.add('nohole'); showRoundEnd(r); });
+socket.on('cup:roundEnd', (r) => { crowd.react(2); $('#screen-game').classList.add('nohole'); showRoundEnd(r); });
 socket.on('cup:choose', (c) => { if (c.members.includes(S.me?.id)) { S.choose = c; renderChoose(); sfx.powerup(); } else { const n = c.members.map((x) => player(x)?.name).join(' & '); feed(`🎯 ${n} are picking their best shot…`); } });
 socket.on('cup:picked', (pk) => {
   for (const pid of pk.members) { const b = S.balls.get(pid); if (b && !b.anim) { b.x = pk.pos.x; b.y = pk.pos.y; b.hidden = false; R.burst(b.x, b.y, 'poof'); } }

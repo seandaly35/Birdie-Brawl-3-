@@ -36,11 +36,11 @@ export const COURSES = {
     relief: { tilt: [0.5, 1.3], bumps: [1, 2], tier: 0.4, ridge: 0.2, max: 2.2 },
   },
   fantasy: {
-    id: 'fantasy', name: 'Fantasy Isles', emoji: '🔮', seed: 5505, level: 2,
-    blurb: 'Floating islands, jump pads, portals, windmills and ice greens.',
-    wind: [0, 10], greenDecel: 1.0, greenLabel: 'Enchanted ice',
-    greens: { stimp: [10, 11], firm: [1.0, 1.2], moist: [0.1, 0.3] },
-    relief: { tilt: [0.3, 0.8], bumps: [1, 1], tier: 0, ridge: 0.2, max: 1.4 },
+    id: 'fantasy', name: 'Lakeside Isles', emoji: '🦢', seed: 5505, level: 2,
+    blurb: 'Island fairways linked by wooden bridges across a big lake. Willows, swans and herons.',
+    wind: [0, 10], greenDecel: 1.0, greenLabel: 'Bentgrass',
+    greens: { stimp: [10, 11.5], firm: [0.95, 1.15], moist: [0.3, 0.55] },
+    relief: { tilt: [0.5, 1.2], bumps: [1, 2], tier: 0.25, ridge: 0.3, max: 2.2 },
   },
   coastal: {
     id: 'coastal', name: 'Coastal Cliffs', emoji: '🌊', seed: 7707, level: 4, scenic: true,
@@ -115,7 +115,7 @@ const NAMES = {
   desert: ['Mirage', 'Cactus Corridor', 'Sidewinder', 'Dust Devil', 'Oasis', 'Rattlesnake Ridge', 'Tumbleweed Trail', 'Sunscorch', 'Canyon Mouth', 'Dry Gulch', 'Scorpion Bend', 'Mesa Top', 'Buzzard Bluff', 'Sandstorm', 'High Noon', 'Gold Rush', 'Coyote Crossing', 'Last Water'],
   mountain: ['Summit Start', 'Eagle Drop', 'Avalanche', 'Pine Gully', 'Goat Path', 'Cliffhanger', 'Glacier Run', 'Switchback', 'Thunder Ridge', 'Echo Valley', 'Timberline', 'Rockslide', 'Base Camp', 'Ravine Run', 'Snowcap', 'High Pass', 'Falcon Ledge', 'Peak Finish'],
   city: ['Penthouse', 'Skybridge', 'Helipad', 'Neon Alley', 'Water Tower', 'Billboard Bend', 'Fire Escape', 'Pigeon Perch', 'Rush Hour', 'Skyline', 'Satellite Dish', 'Rooftop Pool', 'Crane Zone', 'Taxi Yellow', 'Midnight Ave', 'Glass Tower', 'Blackout', 'Top Floor'],
-  fantasy: ['Starfall', 'Crystal Grove', 'Dragon Gap', 'Wizard Way', 'Moonbridge', 'Pixie Ring', 'Cloud Hop', 'Portal Peril', 'Unicorn Run', 'Gnome Garden', 'Mystic Isle', 'Sky Castle', 'Rainbow Leap', 'Enchanted Ice', 'Spellbound', 'Fairy Falls', 'Void Walker', 'Throne Room'],
+  fantasy: ['Willow Bend', 'Heron Point', 'First Bridge', 'Swan Lake', 'Boathouse', 'Reed Bed', 'Kingfisher', 'Long Causeway', 'Lily Pads', 'Mallard Cove', 'Lighthouse Pier', 'Twin Bridges', 'Osprey Nest', 'Rowing Club', 'Duck Island', 'Lantern Dock', 'Bulrush', 'Lakeside Home'],
   mini: ['Windmill Woes', 'Loop Land', 'Bumper Bash', 'Tunnel Vision', 'Moat Jump', 'Zig Zag', 'The Gauntlet', 'Spin Cycle', 'Candy Lane', 'Pinball', 'Snake Pit', 'Ramp It Up', 'Castle Crash', 'Puttzilla', 'Hole in Fun', 'Ricochet', 'Twister', 'Grand Finale'],
 };
 
@@ -247,7 +247,7 @@ function genStandard(themeId, par, seed, idx, opts = {}) {
   };
   const S = hole.shapes;
   const greenRx = R(13, 19), greenRy = R(11, 16), greenRot = R(0, Math.PI);
-  const greenSurf = themeId === 'city' ? 'turf' : themeId === 'fantasy' ? 'ice' : 'green';
+  const greenSurf = themeId === 'city' ? 'turf' : 'green'; // (Lakeside Isles: real bentgrass, no more ice)
 
   // --- theme base layouts ---
   if (themeId === 'tropical') {
@@ -264,8 +264,10 @@ function genStandard(themeId, par, seed, idx, opts = {}) {
   } else if (themeId === 'desert') {
     hole.base = 'waste';
     for (let i = 0; i < 5; i++) S.push({ s: 'rock', g: 'ellipse', x: r1(R(20, W - 20)), y: r1(R(40, H - 40)), rx: r1(R(6, 14)), ry: r1(R(4, 10)), rot: r1(R(0, 3)) });
-  } else if (themeId === 'city' || themeId === 'fantasy') {
+  } else if (themeId === 'city') {
     hole.base = 'void';
+  } else if (themeId === 'fantasy') {
+    hole.base = 'water'; // islands in a big lake
   } else if (themeId === 'mountain') {
     hole.base = 'rough';
   }
@@ -349,21 +351,15 @@ function genStandard(themeId, par, seed, idx, opts = {}) {
       const A = islands[i - 1], B = islands[i];
       const gapStart = A.d + (i === 1 ? 18 : A.ry), gapEnd = B.d - (B.ry || 18);
       if (gapEnd - gapStart < 8) continue;
-      if (i === islands.length - 1 || chance(0.5)) {
-        S.push(pathShape(C, gapStart - 6, gapEnd + 6, 7, 'bridge', () => 1, 8));
-      } else {
-        const p = along(C, gapStart - 4);
-        hole.pads.push({ type: 'jump', x: r1(p.x), y: r1(p.y), r: 3, dx: r1(p.tx), dy: r1(p.ty), power: 16, min: 20 });
-      }
-      if (chance(0.5)) {
-        const p = along(C, (A.d + Math.min(gapStart, A.d + 20)) / 2 + 5);
-        hole.pads.push({ type: 'boost', x: r1(p.x), y: r1(p.y), r: 2.6, dx: r1(p.tx), dy: r1(p.ty), power: 30 });
-      }
+      // a wooden footbridge across every gap (no jump pads or boosts — the old draws are kept so layouts stay put)
+      if (!(i === islands.length - 1 || chance(0.5))) along(C, gapStart - 4);
+      S.push(pathShape(C, gapStart - 6, gapEnd + 6, 7, 'bridge', () => 1, 8));
+      if (chance(0.5)) along(C, (A.d + Math.min(gapStart, A.d + 20)) / 2 + 5);
     }
     if (par === 5) {
       const pA = along(C, islands[1].d), pB = along(C, total - 40);
       const ang = Math.atan2(green.y - pB.y, green.x - pB.x);
-      hole.portals.push({ a: { x: r1(pA.x + pA.nx * 10), y: r1(pA.y + pA.ny * 10) }, b: { x: r1(pB.x), y: r1(pB.y) }, r: 2.4, dx: r1(Math.cos(ang)), dy: r1(Math.sin(ang)) });
+      void pA; void ang; // (the old portal is gone; its little island stays as a lay-up target)
       S.push({ s: 'fairway', g: 'circle', x: r1(pB.x), y: r1(pB.y), r: 12 });
       S.push({ s: 'rough', g: 'circle', x: r1(pB.x), y: r1(pB.y), r: 14, kind: 'island' });
       // make sure portal pad island sits under the fairway disc
@@ -452,7 +448,7 @@ function genStandard(themeId, par, seed, idx, opts = {}) {
   }
 
   // --- trees & obstacles ---
-  const treeKind = { tropical: 'palm', desert: 'cactus', mountain: 'pine', city: null, fantasy: 'crystal' }[themeId];
+  const treeKind = { tropical: 'palm', desert: 'cactus', mountain: 'pine', city: null, fantasy: 'willow' }[themeId];
   const nTrees = { tropical: 38, desert: 30, mountain: 70, city: 0, fantasy: 16 }[themeId];
   const probeHole = { ...hole };
   let placed = 0, tries = 0;
@@ -469,7 +465,7 @@ function genStandard(themeId, par, seed, idx, opts = {}) {
     if (Math.hypot(x - tee.x, y - tee.y) < 18 || Math.hypot(x - green.x, y - green.y) < Math.max(greenRx, greenRy) + 8) continue;
     if (distToCenter(C, x, y) < fw / 2 + 4 && themeId !== 'fantasy') continue;
     const kind = themeId === 'desert' && chance(0.3) ? 'boulder' : treeKind;
-    const def = { palm: [4.8, 14], pine: [5.4, 16], cactus: [2.1, 6], boulder: [3, 2.5], crystal: [3.2, 8] }[kind];
+    const def = { palm: [4.8, 14], pine: [5.4, 16], cactus: [2.1, 6], boulder: [3, 2.5], willow: [3.2, 10] }[kind];
     hole.trees.push({ x: r1(x), y: r1(y), r: r1(def[0] * R(0.85, 1.2)), h: def[1], kind });
     placed++;
   }
@@ -484,7 +480,7 @@ function genStandard(themeId, par, seed, idx, opts = {}) {
       const p = along(C, R(40, total - 30)), off = (chance(0.5) ? 1 : -1) * R(8, 22);
       const x = p.x + p.nx * off, y = p.y + p.ny * off;
       if (surfaceAt(probeHole, x, y) === 'void') continue;
-      hole.bumpers.push({ x: r1(x), y: r1(y), r: 1.8, h: 3, rest: 1.35, kind: 'mushroom' });
+      // (giant bouncy mushrooms removed — too fictional for a tournament)
     }
   }
 
@@ -515,12 +511,11 @@ function genStandard(themeId, par, seed, idx, opts = {}) {
       const p = along(C, R(60, total - 60));
       hole.movers.push({ type: 'orbit', kind: 'drone', r: 2.2, h: 30, cx: r1(p.x), cy: r1(p.y), R: R(14, 26), speed: (chance(0.5) ? 1 : -1) * R(0.5, 0.9), a0: R(0, 6) });
     }
-    hole.movers.push({ type: 'slider', shape: 'box', kind: 'robot', hw: 1.4, hh: 1.4, h: 1.5, x1: r1(nearGreen.x - nearGreen.nx * 14), y1: r1(nearGreen.y - nearGreen.ny * 14), x2: r1(nearGreen.x + nearGreen.nx * 14), y2: r1(nearGreen.y + nearGreen.ny * 14), period: R(4, 6) });
+    hole.movers.push({ type: 'slider', shape: 'box', kind: 'servicecart', hw: 1.4, hh: 1.4, h: 1.5, x1: r1(nearGreen.x - nearGreen.nx * 14), y1: r1(nearGreen.y - nearGreen.ny * 14), x2: r1(nearGreen.x + nearGreen.nx * 14), y2: r1(nearGreen.y + nearGreen.ny * 14), period: R(4, 6) });
   }
   if (themeId === 'fantasy') {
-    hole.movers.push({ type: 'spinner', kind: 'windmill', x: r1(nearGreen.x), y: r1(nearGreen.y), len: 9, n: 4, w: 1, h: 6, speed: (chance(0.5) ? 1 : -1) * R(0.8, 1.3), a0: R(0, 3) });
-    const p = along(C, total * 0.5);
-    hole.movers.push({ type: 'orbit', kind: 'ufo', r: 3, h: 40, cx: r1(p.x), cy: r1(p.y), R: R(18, 30), speed: R(0.4, 0.7), a0: R(0, 6), deco: true }); // scenery only
+    // (windmill & UFO removed; their random draws are kept so the rest of each hole is unchanged)
+    chance(0.5); R(0.8, 1.3); R(0, 3); R(18, 30); R(0.4, 0.7); R(0, 6);
   }
 
   // --- elevation & wind ---
@@ -539,7 +534,7 @@ function genDriveRange(themeId, seed, round) {
   const { R } = mk(seed + round * 97);
   const W = 260, H = 470;
   const tee = { x: W / 2, y: H - 30 };
-  const voidBase = themeId === 'city' || themeId === 'fantasy';
+  const voidBase = themeId === 'city';
   const hole = {
     id: `${themeId}-drive-${round}`, theme: themeId, name: 'Long Drive Range', num: round + 1, par: 0, drive: true,
     w: W, h: H, base: voidBase ? 'void' : 'oob', shapes: [], slopes: [], trees: [], walls: [], boxes: [], bumpers: [], movers: [], pads: [], portals: [], decor: [],
@@ -552,7 +547,7 @@ function genDriveRange(themeId, seed, round) {
   if (themeId === 'desert') hole.shapes.push({ s: 'sand', g: 'ellipse', x: W / 2 + R(-25, 25), y: 170, rx: 14, ry: 8, rot: 0 });
   hole.shapes.push({ s: 'tee', g: 'rect', x: tee.x - 9, y: tee.y - 6, w: 18, h: 12, tee: true });
   hole.markers = true;
-  const tk = { tropical: 'palm', desert: 'cactus', mountain: 'pine', fantasy: 'crystal', coastal: 'cypress', alpine: 'fir', jungle: 'jungle', canyon: 'saguaro', island: 'palm', championship: 'oak' }[themeId];
+  const tk = { tropical: 'palm', desert: 'cactus', mountain: 'pine', fantasy: 'willow', coastal: 'cypress', alpine: 'fir', jungle: 'jungle', canyon: 'saguaro', island: 'palm', championship: 'oak' }[themeId];
   if (tk) for (let y = 60; y < H - 60; y += 34) {
     hole.trees.push({ x: 52 + R(-4, 4), y: y + R(-6, 6), r: tk === 'cactus' ? 2.2 : 4.6, h: 14, kind: tk });
     hole.trees.push({ x: W - 52 + R(-4, 4), y: y + R(-6, 6), r: tk === 'cactus' ? 2.2 : 4.6, h: 14, kind: tk });
