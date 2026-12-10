@@ -2,6 +2,14 @@
 
 Real-time multiplayer golf for you and your friends. Create a private room, drop the link in your group chat, and everyone plays together from their own phone or computer. No app, no account.
 
+## Big rooms, shot shaping, putting & the Cup draft
+
+- **Rooms hold up to 20 golfers** in every mode. The server enforces the limit and turns away the 21st. Leaderboards, result lists and scorecards switch to compact layouts and scroll on phones.
+- **Shot shaping:** choose Straight (default), Draw or Fade before each swing. Draws and fades change the start line, curve, launch height, spin, landing and rollout, and how the shot reacts to crosswind. They mirror for left-handed golfers (set in the ☰ menu). Neither carries further than a straight shot, and a mistimed swing over- or under-cooks the shape.
+- **Putting:** whether a ball drops depends on its pace and how close to centre it enters the hole. Well-paced putts that are slightly off centre fall. Firm, off-centre putts lip out and spin away rather than circling. Rammed putts run past and soft ones stop short.
+- **Ryder Cup draft:** the server picks two random captains. Red picks first and the captains alternate until everyone is placed, so teams are even or one apart. Each captain then names their team, and the names appear throughout the Cup. A captain who drops gets a grace period to reconnect; the host can pick for them or appoint a new captain, and someone who leaves outright is replaced automatically. Two golfers skip the draft. With an odd number of golfers, the bigger team rests one golfer each round, in rotation.
+- Tests: `test/lobby20-draft-shape-putt.test.js`.
+
 ## Shot physics & difficulty
 
 - **Swing meter tiers:** PERFECT (about ±15 ms on an iron) → GREAT → GOOD → EARLY/LATE → POOR. Long clubs have tighter windows than wedges and putts. PERFECT power plus a PURE direction tap counts as a **PERFECT PERFECT**.
@@ -16,9 +24,9 @@ Real-time multiplayer golf for you and your friends. Create a private room, drop
 ## What's in the box
 
 - **Real multiplayer.** A Node.js + Socket.IO server owns every room. Ball physics and scorekeeping run on the server, so nobody can cheat, and every device sees the same shot.
-- **Rooms:** 5-letter codes and invite links (`/r/CODE`), 1–8 players, no sign-up. You can join late in a match. The host role passes to someone else if the host leaves.
+- **Rooms:** 5-letter codes and invite links (`/r/CODE`), 1–20 players, no sign-up. You can join late in a match. The host role passes to someone else if the host leaves.
 - **Reconnects:** if you refresh, lose signal or switch apps, you go right back into your spot. A player who drops out never holds up the hole.
-- **🏆 The Birdie Cup (team mode):** a Ryder Cup–style competition. Red and Blue teams are drawn at random when the host presses START CUP, with a reveal animation. Each round uses a different format: Fourball (best ball), Foursomes (alternate shot, one shared ball), Scramble (teammates choose the best shot), Singles, Longest Drive, and a Closest to the Pin championship finale (always the last event). Chaos Cup adds Stroke Play and Team Knockout. Scoring is match play (win = 1 point, halve = ½), partners rotate between rounds, and a tied Cup goes to a sudden-death playoff. There's a live Cup scoreboard, team chat, power-ups for the trailing team, and an MVP with per-player win-loss-halve records. Needs 2, 4, 6 or 8 players.
+- **🏆 The Birdie Cup (team mode):** a Ryder Cup–style competition. When the host presses START CUP, two random captains draft their teams (Red picks first, then they alternate) and name them; then a team reveal. Each round uses a different format: Fourball (best ball), Foursomes (alternate shot, one shared ball), Scramble (teammates choose the best shot), Singles, Longest Drive, and a Closest to the Pin championship finale (always the last event). Chaos Cup adds Stroke Play and Team Knockout. Scoring is match play (win = 1 point, halve = ½), partners rotate between rounds, and a tied Cup goes to a sudden-death playoff. There's a live Cup scoreboard, team chat, power-ups for the trailing team, and an MVP with per-player win-loss-halve records. Works with 2–20 players; with an odd number the bigger team rests one golfer per round (rotating).
 - **4 championship courses (real-world layouts):** Georgia Pines National (Augusta, GA), Pacific Cliffs Links (Monterey Peninsula, CA), Ponte Vedra Stadium Course (Ponte Vedra Beach, FL) and Fife Old Links (St Andrews, Scotland). Each is a full 18 holes, hand-built from public scorecards and hole guides; hole shapes are approximations, not surveys.
 - **11 courses:** Tropical Paradise, Desert Dunes, Mountain Peaks, City Rooftops, Lakeside Isles, plus Coastal Cliffs, Alpine Summit, Jungle Expedition, Desert Canyon, Island Paradise and The Championship Course (and Mini Mayhem for mini golf).
 - **Realistic greens:** contoured greens (tiers, ridges, crowns, hollows) with their own speed, firmness and moisture; spin, landing angle, slope and wind decide whether the ball bites, spins back, checks, hops, releases or runs through. Zoom to the green (🔍 / Z / pinch) to read it.

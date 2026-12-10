@@ -30,6 +30,12 @@ class Bot {
     this.timer = setInterval(() => this.tick(), 25);
   }
   async tick() {
+    // captains: draft quickly and name the team
+    const d = this.st?.phase === 'draft' ? this.st.cup?.draft : null;
+    if (d && !this.drafting) {
+      if (d.stage === 'drafting' && d.captains[d.turn] === this.id && d.pool.length) { this.drafting = true; await call(this.s, 'draft:pick', d.pool[Math.floor(Math.random() * d.pool.length)]); this.drafting = false; this.fresh = false; return; }
+      if (d.stage === 'naming' && (d.captains.R === this.id || d.captains.B === this.id) && !this.named) { this.named = true; await call(this.s, 'draft:name', { name: `${this.name} Crew` }); return; }
+    }
     if (this.paused || this.busy || !this.st || !this.fresh || !this.hole) return;
     const st = this.st;
     if (st.phase !== 'playing') return;
@@ -67,12 +73,12 @@ async function test(name, fn) {
   catch (e) { failures++; console.log(`❌ ${name}\n   ${e.stack.split('\n').slice(0, 4).join('\n   ')}`); }
 }
 
-await test('random teams are balanced for 2/4/6/8 players; odd counts are refused', async () => {
-  const three = await room(3, { course: 'tropical', holes: 1 });
-  const r = await call(three[0].s, 'game:start');
-  assert.equal(r.ok, false); assert.match(r.error, /even number/);
-  three.forEach((b) => b.close());
-  for (const n of [2, 4, 6, 8]) {
+await test('drafted teams are balanced for 2–8 players (odd sizes one apart); one golfer is refused', async () => {
+  const one = await room(1, { course: 'tropical', holes: 1 });
+  const r = await call(one[0].s, 'game:start');
+  assert.equal(r.ok, false); assert.match(r.error, /at least 2/);
+  one.forEach((b) => b.close());
+  for (const n of [2, 3, 4, 5, 6, 7, 8]) {
     const seen = new Set();
     for (let k = 0; k < 4; k++) {
       const bots = await room(n, { course: 'rotate', holes: 1, cupFormat: 'quick' });
@@ -80,7 +86,7 @@ await test('random teams are balanced for 2/4/6/8 players; odd counts are refuse
       assert.ok((await call(bots[0].s, 'game:start')).ok);
       await Promise.all(bots.map((b) => b.waitFor('cup:teams', 5000)));
       const t = bots[0].teams;
-      assert.equal(t.R.length, n / 2); assert.equal(t.B.length, n / 2);
+      assert.equal(t.R.length, Math.ceil(n / 2)); assert.equal(t.B.length, Math.floor(n / 2));
       assert.equal(new Set([...t.R, ...t.B]).size, n, 'everyone on exactly one team');
       for (const b of bots) assert.deepEqual(b.teams, t, 'every device sees the same draw');
       seen.add(t.R.slice().sort().join());

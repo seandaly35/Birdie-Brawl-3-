@@ -153,6 +153,14 @@ export function windAccel(w, vx, vy, vz, z) {
   }
   return { ax, ay, az: 0 };
 }
+// a shaped shot "rides" a wind blowing the way it curves (more drift) and "holds" against one blowing
+// the other way (less drift)
+export function shapeWind(a, vx, vy, dir) {
+  if (!dir) return a;
+  const hv = Math.hypot(vx, vy) || 1, px = -vy / hv, py = vx / hv, lat = a.ax * px + a.ay * py;
+  const k = lat * dir > 0 ? 0.15 : -0.15;
+  return { ax: a.ax + px * lat * k, ay: a.ay + py * lat * k, az: a.az };
+}
 export function windLevel(mph) {
   let L = WIND.LEVELS[0];
   for (const l of WIND.LEVELS) if (mph >= l[0]) L = l;
@@ -437,7 +445,7 @@ export function lieInfo(hole, pos, aim = -Math.PI / 2, opts = {}) {
     if (hole.slopes) for (const z of hole.slopes) if (inShape(z, pos.x, pos.y)) { sl.sx += z.sx; sl.sy += z.sy; }
     const ux = Math.cos(aim), uy = Math.sin(aim);
     up = Math.max(-1, Math.min(1, -(sl.sx * ux + sl.sy * uy) / 2.2));
-    side = Math.max(-1, Math.min(1, (sl.sx * -uy + sl.sy * ux) / 2.2));
+    side = Math.max(-1, Math.min(1, (sl.sx * -uy + sl.sy * ux) / 2.2)) * (opts.hand === 'L' ? -1 : 1); // a lefty stands on the other side of the ball
   }
   L.up = Math.round(up * 100) / 100; L.side = Math.round(side * 100) / 100;
   // tight lie: closely mown grass near the green makes wedges and chips touchy
@@ -475,6 +483,21 @@ export function lieMultiplier(surfId, clubId) {
 export function puttMax(hole) { return hole.puttMax || CLUBS.putter.roll; }
 
 // Launch velocity for a shot. Returns {vx, vy, vz, z0}
+// ---------- shot shaping: straight / draw / fade ----------
+// A draw (right-handed: starts right of the target line, curves right-to-left) flies a touch lower with
+// less backspin, so it lands shallower and runs out. A fade (starts left, curves left-to-right) flies
+// higher with more spin, lands softer and stops sooner. Neither is longer *and* better: each carries a
+// little less than a stock straight shot; they exist to bend the ball round doglegs, trees and wind.
+// For a left-handed golfer everything mirrors (a lefty's draw curves left-to-right).
+export const SHAPES = {
+  straight: { id: 'straight', name: 'Straight', curve: 0, carry: 1, loft: 0, spin: 1, roll: 1 },
+  draw: { id: 'draw', name: 'Draw', curve: -1, carry: 0.985, loft: -1.5, spin: 0.85, roll: 1.1 },
+  fade: { id: 'fade', name: 'Fade', curve: 1, carry: 0.98, loft: 1.5, spin: 1.15, roll: 0.9 },
+};
+export const SHAPE_CURVE = { driver: 17, wood: 15, iron: 11, wedge: 6, chip: 2, putter: 0 }; // sideways yd/s² in flight
+// +1: the ball curves to the right, -1: to the left, 0: straight
+export function shapeDir(shape, hand = 'R') { const c = SHAPES[shape]?.curve || 0; return hand === 'L' ? -c : c; }
+
 export function launch(hole, start, club, angle, power, opts = {}) {
   const surf = surfaceAt(hole, start.x, start.y);
   const pm = opts.powerMult || 1;
@@ -485,13 +508,21 @@ export function launch(hole, start, club, angle, power, opts = {}) {
   }
   const lie = opts.lie || lieInfo(hole, start, angle, { isTee: opts.isTee, plugged: opts.plugged, surf });
   const fx = lieEffect(lie, club.id);
-  const carry = club.carry * power * fx.dist * pm;
-  const th = (Math.max(6, club.loft + fx.loft) * Math.PI) / 180;
+  const sh = SHAPES[opts.shape] || SHAPES.straight, sd = shapeDir(opts.shape, opts.hand);
+  const carry = club.carry * power * fx.dist * pm * sh.carry;
+  const th = (Math.max(6, club.loft + fx.loft + sh.loft) * Math.PI) / 180;
   const v = Math.sqrt((carry * GRAVITY) / Math.sin(2 * th));
-  const vh = v * Math.cos(th);
+  const vh = v * Math.cos(th), vz = v * Math.sin(th), z0 = opts.isTee ? hole.elev || 0 : 0;
+  // shaped shots start on the far side of the line and curve back to it (in still air) by the landing
+  let shapeAcc = 0;
+  if (sd) {
+    shapeAcc = sd * (SHAPE_CURVE[club.id] ?? 8) * (opts.shapeMult ?? 1);
+    const T = (vz + Math.sqrt(vz * vz + 2 * GRAVITY * z0)) / GRAVITY;
+    angle += Math.asin(Math.max(-0.5, Math.min(0.5, (-0.5 * sd * (SHAPE_CURVE[club.id] ?? 8) * T) / vh)));
+  }
   return {
-    vx: Math.cos(angle) * vh, vy: Math.sin(angle) * vh, vz: v * Math.sin(th),
-    z0: opts.isTee ? hole.elev || 0 : 0, surf, lie, fx,
+    vx: Math.cos(angle) * vh, vy: Math.sin(angle) * vh, vz,
+    z0, surf, lie, fx, shapeAcc, shapeDir: sd, shapeSpin: sh.spin, shapeRoll: sh.roll,
   };
 }
 
@@ -525,7 +556,8 @@ export function predictLanding(hole, start, clubId, angle, power, opts = {}) {
   let x = start.x, y = start.y, z = z0, vx = L.vx, vy = L.vy, v = vz, T = 0;
   while (T < MAX_SIM_T) {
     T += dt;
-    if (!opts.calm) { const a = windAccel(windAt(hole, t0 + T), vx, vy, v, z); vx += a.ax * dt; vy += a.ay * dt; v += a.az * dt; }
+    if (L.shapeAcc) { const hv = Math.hypot(vx, vy) || 1, px = -vy / hv, py = vx / hv; vx += px * L.shapeAcc * dt; vy += py * L.shapeAcc * dt; }
+    if (!opts.calm) { const a = shapeWind(windAccel(windAt(hole, t0 + T), vx, vy, v, z), vx, vy, L.shapeDir); vx += a.ax * dt; vy += a.ay * dt; v += a.az * dt; }
     v -= GRAVITY * dt; x += vx * dt; y += vy * dt; z += v * dt;
     if (z <= 0 && v < 0) break;
   }
@@ -552,7 +584,7 @@ export const SWING = {
   LIE: { rough: 1.3, sand: 1.6, waste: 1.4, beach: 1.4, rock: 1.3 },
   CURVE: { driver: 16, wood: 14, iron: 11, wedge: 7, chip: 4, putter: 0 },
   DISTVAR: { driver: 0.018, wood: 0.02, iron: 0.022, wedge: 0.03, chip: 0.055, putter: 0.02 }, // natural carry variation (touch shots vary most)
-  ANGLE: { driver: 1.6, wood: 1.35, iron: 1, wedge: 0.8, chip: 0.6, putter: 0.8 },   // how far a mistimed swing strays
+  ANGLE: { driver: 1.6, wood: 1.35, iron: 1, wedge: 0.8, chip: 0.6, putter: 0.55 },   // how far a mistimed swing strays (a putt mostly loses pace, not line)
 };
 export const GRADES = ['perfect', 'great', 'good', 'early', 'late', 'poor'];
 export function swingZones(clubId = 'iron') {
@@ -609,7 +641,9 @@ export function swingEffect(clubId, pos, target, dir = 1, lie = 'fairway', opts 
   if (opts.laser) { angleDeg = 0; curve = 0; }
   const pp = grade === 'perfect' && !!opts.pure;
   if (pp) { spin = 1.12; scatter = 0.5; }
-  return { power: Math.max(putt ? 0.004 : 0.02, power), angleDeg, curve, rollMult, grade, pp, spin, scatter, flags, off: Math.round(off * 1000) / 1000 };
+  // a shaped shot needs a clean strike too: early = it hangs out on its start line, late = over-cooked
+  const shapeMult = grade === 'perfect' ? 1 : off < 0 ? Math.max(0.5, 1 + off * 4) : Math.min(1.7, 1 + off * 5);
+  return { power: Math.max(putt ? 0.004 : 0.02, power), angleDeg, curve, rollMult, grade, pp, spin, scatter, flags, shapeMult, off: Math.round(off * 1000) / 1000 };
 }
 
 // ---------- directional meter (before the power meter) ----------
@@ -618,7 +652,7 @@ export function swingEffect(clubId, pos, target, dir = 1, lie = 'fairway', opts 
 // FAR a lot.
 export const AIMDIR = {
   PURE: 0.028, CENTER: 0.12, SLIGHT: 0.42,
-  MAX: { driver: 10, wood: 8.5, iron: 6.5, wedge: 5, chip: 4, putter: 6 }, // degrees at the far edge
+  MAX: { driver: 10, wood: 8.5, iron: 6.5, wedge: 5, chip: 4, putter: 4.5 }, // degrees at the far edge
 };
 export function aimDirGrade(d) {
   const a = Math.abs(d);
@@ -647,7 +681,7 @@ export function simulateShot(hole, start, shot, opts = {}) {
   const rng = opts.rng || Math.random;
   const startSurf = surfaceAt(hole, start.x, start.y);
   const sdef = SURF[startSurf] || SURF.rough;
-  const lie = opts.lieInfo || lieInfo(hole, start, shot.angle, { isTee: opts.isTee, plugged: opts.plugged, surf: startSurf });
+  const lie = opts.lieInfo || lieInfo(hole, start, shot.angle, { isTee: opts.isTee, plugged: opts.plugged, surf: startSurf, hand: opts.hand });
   const fx = lieEffect(lie, club.id);
   let power = Math.max(club.id === 'putter' ? 0.004 : 0.02, Math.min(1, shot.power)) * (opts.distMult || 1);
 
@@ -664,22 +698,24 @@ export function simulateShot(hole, start, shot, opts = {}) {
   if (opts.noError) errStd = distStd = 0;
   const errDeg = gauss(rng) * errStd;
   if (distStd) power *= 1 + Math.max(-2.2, Math.min(2.2, gauss(rng))) * distStd;
-  const sideDeg = opts.noLieAngle ? 0 : fx.angle;                 // sidehill lie: below feet → push, above → pull
+  const sideDeg = opts.noLieAngle ? 0 : fx.angle * (opts.hand === 'L' ? -1 : 1); // sidehill lie: below feet → push, above → pull (mirrored for lefties)
   const angle = shot.angle + ((errDeg + (opts.angleDeg || 0) + sideDeg) * Math.PI) / 180;
   const curveA = (opts.curve || 0) * (SWING.CURVE[club.id] ?? 10); // sideways yd/s² while airborne
-  const rollMult = (opts.rollMult || 1) * (club.id === 'putter' ? 1 : fx.roll);
+  const rollMult0 = (opts.rollMult || 1) * (club.id === 'putter' ? 1 : fx.roll);
 
   const L = launch(hole, start, club, angle, power, { ...opts, lie });
+  const shapeA = L.shapeAcc || 0, shapeD = L.shapeDir || 0;
+  const rollMult = rollMult0 * (L.shapeRoll || 1);
   const b = { x: start.x, y: start.y, z: L.z0, vx: L.vx, vy: L.vy, vz: L.vz };
   let mode = club.id === 'putter' ? 'roll' : 'air';
   const t0 = opts.t0 || 0;
   // the ball's centre has to get well over the hole to drop (it can ride the edge and lip out)
-  const cupR = (hole.cupR || 0.55) * (hole.mini ? 1 : 0.78) * (opts.cupMult || 1);
+  const cupR = (hole.cupR || 0.55) * (hole.mini ? 1 : 0.9) * (opts.cupMult || 1);
   // fastest a centred ball can be going and still drop: about what would roll ~1.8 yd (5 ft) past the hole
-  const capture = hole.mini ? 13 : Math.sqrt(2 * surfRoll(hole, surfaceAt(hole, hole.pin.x, hole.pin.y)) * 1.8);
+  const capture = hole.mini ? 13 : Math.sqrt(2 * surfRoll(hole, surfaceAt(hole, hole.pin.x, hole.pin.y)) * 2.6); // ≈ a centred putt that would finish ~2 yd (6–7 ft) past the hole still drops
   const isPutt = club.id === 'putter';
   // green-landing inputs: backspin (club × strike × lie) and how firm this course's greens are
-  const spin = (SPIN[club.id] ?? 0.4) * fx.spin * (opts.spinMult || 1);
+  const spin = (SPIN[club.id] ?? 0.4) * fx.spin * (opts.spinMult || 1) * (L.shapeSpin || 1);
   let spinLeft = spin;                           // backspin is mostly used up by the first bite
   const cond = hole.cond || {};
   const firm = cond.firm ?? hole.greenFirm ?? GREEN_FIRM[hole.theme] ?? 1;
@@ -742,12 +778,12 @@ export function simulateShot(hole, start, shot, opts = {}) {
     if (padCool > 0) padCool -= SIM_DT;
 
     if (mode === 'air') {
-      if (curveA) { // hook/slice: push sideways relative to the direction of travel (+ = right)
-        const hv = Math.hypot(b.vx, b.vy) || 1;
-        b.vx += (-b.vy / hv) * curveA * SIM_DT; b.vy += (b.vx / hv) * curveA * SIM_DT;
+      if (curveA || shapeA) { // hook/slice + shot shape: push sideways relative to the direction of travel (+ = right)
+        const hv = Math.hypot(b.vx, b.vy) || 1, px = -b.vy / hv, py = b.vx / hv, la = curveA + (landing ? 0 : shapeA);
+        b.vx += px * la * SIM_DT; b.vy += py * la * SIM_DT;
       }
       if (b.z > apex) apex = b.z;
-      const wa = windAccel(windAt(hole, t0 + t), b.vx, b.vy, b.vz, b.z); // gusts keep changing while the ball flies
+      const wa = shapeWind(windAccel(windAt(hole, t0 + t), b.vx, b.vy, b.vz, b.z), b.vx, b.vy, shapeD); // gusts keep changing while the ball flies
       b.vx += wa.ax * SIM_DT; b.vy += wa.ay * SIM_DT; b.vz += (wa.az - GRAVITY) * SIM_DT;
       b.x += b.vx * SIM_DT; b.y += b.vy * SIM_DT; b.z += b.vz * SIM_DT;
       obstacles();
@@ -755,7 +791,10 @@ export function simulateShot(hole, start, shot, opts = {}) {
         b.z = 0;
         const sId = surfaceAt(hole, b.x, b.y);
         const s = SURF[sId];
-        if (!landing) landing = { x: r2(b.x), y: r2(b.y), surf: sId };
+        if (!landing) {
+          landing = { x: r2(b.x), y: r2(b.y), surf: sId };
+          if (shapeD && !isPutt) { const a = shapeD * 0.09, c = Math.cos(a), sn = Math.sin(a), vx = b.vx * c - b.vy * sn; b.vy = b.vx * sn + b.vy * c; b.vx = vx; } // the shape keeps working after it lands
+        }
         if (s.hazard) { result = s.hazard; ev(s.hazard === 'water' ? 'splash' : 'oob'); break; }
         const hs = Math.hypot(b.vx, b.vy);
         const dc = Math.hypot(b.x - hole.pin.x, b.y - hole.pin.y);
@@ -862,23 +901,29 @@ export function simulateShot(hole, start, shot, opts = {}) {
       const dcx = hole.pin.x - b.x, dcy = hole.pin.y - b.y;
       const dc = Math.hypot(dcx, dcy);
       if (skipCup && dc > cupR * 1.3) skipCup = false;
-      if (dc < cupR && !skipCup) {
-        // a ball dropping in must be slow enough for how centred it is: firm putts that catch the edge lip out
-        const miss = Math.abs(dcx * b.vy - dcy * b.vx) / (sp || 1);           // how far off-centre it's tracking
-        const capNow = hole.mini ? capture : capture * Math.sqrt(Math.max(0.12, 1 - (miss / cupR) ** 2));
+      if (hole.mini) {
+        if (dc < cupR) {
+          if (sp < capture) { result = 'holed'; b.x = hole.pin.x; b.y = hole.pin.y; ev('cup'); break; }
+          if (!lipped) { lipped = true; const rot = (dcx * b.vy - dcy * b.vx > 0 ? 1 : -1) * 0.7, c = Math.cos(rot), sn = Math.sin(rot), vx = b.vx * c - b.vy * sn, vy = b.vx * sn + b.vy * c; b.vx = vx * 0.55; b.vy = vy * 0.55; ev('lip'); }
+        } else {
+          if (dc > cupR * 1.6) lipped = false;
+          if (dc < cupR * 2.2 && sp < 5) { b.vx += (dcx / dc) * 3 * SIM_DT; b.vy += (dcy / dc) * 3 * SIM_DT; }
+        }
+      } else if (dc < cupR && !skipCup) {
+        // Entering the hole. How centred the line is (q: 1 dead centre → 0 at the very edge) sets how fast
+        // it may be going and still drop: well-paced putts fall even a little off-centre; firm ones need
+        // to be centred; too fast and it lips or hops over.
+        const miss = Math.abs(dcx * b.vy - dcy * b.vx) / (sp || 1), q = Math.max(0, 1 - (miss / cupR) ** 2);
+        const capNow = capture * (0.5 + 0.5 * q);
         if (sp < capNow) { result = 'holed'; b.x = hole.pin.x; b.y = hole.pin.y; ev('cup'); break; }
-        if (!lipped) {
-          lipped = true;
-          const rot = (dcx * b.vy - dcy * b.vx > 0 ? 1 : -1) * 0.7;
-          const c = Math.cos(rot), sn = Math.sin(rot);
-          const vx = b.vx * c - b.vy * sn, vy = b.vx * sn + b.vy * c;
-          b.vx = vx * 0.55; b.vy = vy * 0.55; ev('lip');
-        }
-      } else {
-        if (dc > cupR * 1.6) lipped = false;
-        if (dc < cupR * (hole.mini ? 2.2 : 1.5) && sp < (hole.mini ? 5 : 2.5)) { // the cup's edge gathers a dying ball
-          const k = hole.mini ? 3 : 1.4; b.vx += (dcx / dc) * k * SIM_DT; b.vy += (dcy / dc) * k * SIM_DT;
-        }
+        // a lip-out: the rim swings it round and spits it out (never to come back and circle)
+        const side = dcx * b.vy - dcy * b.vx > 0 ? 1 : -1, over = Math.min(1, (sp - capNow) / capture);
+        const rot = side * (0.25 + 0.75 * (1 - q)) * (1 - 0.5 * over), c = Math.cos(rot), sn = Math.sin(rot);
+        const vx = b.vx * c - b.vy * sn, vy = b.vx * sn + b.vy * c, keep = 0.6 + 0.3 * over;
+        b.vx = vx * keep; b.vy = vy * keep; skipCup = true; ev('lip');
+      } else if (!skipCup && dc < cupR + BALL_R * 0.4 && sp < 0.9) {
+        // a dying ball that's hanging over the lip topples in
+        result = 'holed'; b.x = hole.pin.x; b.y = hole.pin.y; ev('cup'); break;
       }
       const slm = Math.hypot(sl.sx, sl.sy);
       if (sp < 0.15 && slm <= roll * 0.9) { b.vx = b.vy = 0; break; }

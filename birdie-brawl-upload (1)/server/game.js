@@ -1,12 +1,12 @@
 // Birdie Brawl — authoritative room & match logic.
 import crypto from 'node:crypto';
-import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF, swingEffect, aimDirEffect, windLevel, lieInfo, lieEffect } from '../shared/physics.js';
+import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF, swingEffect, aimDirEffect, windLevel, lieInfo, lieEffect, SHAPES } from '../shared/physics.js';
 import { getHole, getCTPHole, getDriveHole, COURSES, MODES, FULL_COURSES, greenDecelFor } from '../shared/courses.js';
 import { records } from './records.js';
 import { Cup } from './cup.js';
 import { CUP_PRESETS, CUP_FORMATS } from '../shared/cup.js';
 
-export const MAX_PLAYERS = 8;
+export const MAX_PLAYERS = 20; // every mode, every room
 // BB_FAST=1 shrinks every wait so automated tests can play whole matches quickly
 const FAST = process.env.BB_FAST === '1';
 const INTRO_MS = FAST ? 200 : 2600;
@@ -16,7 +16,7 @@ const LOBBY_DROP_MS = 60_000;
 const BATTLE_POINTS = [10, 7, 5, 4, 3, 2, 1, 1];
 const EMOTES = ['👏', '😂', '🔥', '😱', '😎', '🐐', '💩', '🎯', '🤡', '🙏', '😭', '🥶', '🫡', '💀', '🏌️', '🐦'];
 const POWERUPS = []; // power-ups were removed: the game is pure skill
-const COLORS = ['#ff4757', '#1ec9ff', '#ffd32a', '#2ed573', '#a55eea', '#ff9f1a', '#ff6bcb', '#3f6bff'];
+const COLORS = ['#ff4757', '#1ec9ff', '#ffd32a', '#2ed573', '#a55eea', '#ff9f1a', '#ff6bcb', '#3f6bff', '#00b8a9', '#c0392b', '#8bc34a', '#e84393', '#0097e6', '#fdcb6e', '#6c5ce7', '#e17055', '#55efc4', '#b2bec3', '#2d3436', '#f8a5c2'];
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 const now = () => Date.now();
@@ -97,7 +97,7 @@ export class Room {
   }
   state() {
     return {
-      code: this.code, phase: this.phase, settings: this.settings, hostId: this.hostId,
+      code: this.code, phase: this.phase, settings: this.settings, hostId: this.hostId, max: MAX_PLAYERS,
       holeIdx: this.holeIdx, holeCount: this.holes.length, startAt: this.startAt, deadline: this.deadline,
       pars: this.holes.map((h) => h.par), holeNames: this.holes.map((h) => h.name),
       players: this.playersList().map((p) => this.publicPlayer(p)),
@@ -132,7 +132,7 @@ export class Room {
         return { player: existing, rejoined: true };
       }
     }
-    if (this.players.size >= MAX_PLAYERS) return { error: 'This room is full (8 players max).' };
+    if (this.players.size >= MAX_PLAYERS) return { error: `This room is full (${MAX_PLAYERS} players max).` };
     const id = crypto.randomUUID().slice(0, 8);
     const av = cleanAvatar(avatar);
     const used = new Set(this.playersList().map((p) => p.avatar.color));
@@ -196,6 +196,7 @@ export class Room {
     this.players.delete(id);
     this.order = this.order.filter((x) => x !== id);
     if (why) this.sysChat(why);
+    if (this.phase === 'draft') this.cup?.onLeave(id);
     if (this.hostId === id) this.hostId = this.connectedPlayers()[0]?.id || this.order[0] || null;
     const s = this.io.sockets.sockets.get(p.socketId);
     if (s) { s.leave(this.code); s.emit('kicked', { reason: why || 'Removed from room' }); }
@@ -218,6 +219,7 @@ export class Room {
     this.settings = { mode, course, holes, cupFormat };
     // test hook: fixed list of formats (only in fast/test mode)
     if (FAST && Array.isArray(s.formats)) this.settings.formats = s.formats.filter((f) => CUP_FORMATS[f]);
+    if (FAST && s.noDraft) this.settings.noDraft = true;
     this.broadcastState();
   }
 
@@ -230,13 +232,14 @@ export class Room {
     for (const p of this.playersList()) { p.team = null; p.spectator = false; }
     if (mode === 'cup') {
       const n = this.connectedPlayers().length;
-      if (n < 2 || n % 2) return `The Cup needs an even number of golfers (2, 4, 6 or 8). You have ${n} — ${n < 2 ? 'invite a friend' : 'invite one more or remove one'}.`;
+      if (n < 2) return 'The Cup needs at least 2 golfers — invite a friend.';
       for (const p of this.playersList()) if (!p.connected) { this.players.delete(p.id); this.order = this.order.filter((x) => x !== p.id); }
       for (const p of this.playersList()) Object.assign(p, { total: 0, points: 0, scores: [], holeData: [], best: 0, powerup: null, ball: null, late: false });
       this.matchStats = { longestDrive: null, closest: null, holeInOnes: [], splashes: {}, trees: {}, eagles: {} };
       this.cup = new Cup(this);
       this.emit('game:start', { settings: this.settings, cup: true });
-      this.cup.start();
+      if (FAST && this.settings.noDraft) this.cup.start(); // test hook: random teams, no draft
+      else this.cup.beginDraft();
       return null;
     }
     this.holes = []; this._wind = null;
@@ -260,6 +263,7 @@ export class Room {
   backToLobby(pid) {
     if (pid !== this.hostId) return 'Only the host can do that.';
     this.clearTimers();
+    this.cup?.dispose?.();
     this.phase = 'lobby'; this.holeIdx = -1; this.hole = null; this.holes = []; this.cup = null;
     for (const p of this.playersList()) Object.assign(p, { total: 0, points: 0, scores: [], holeData: [], best: 0, powerup: null, ball: null, team: null, spectator: false });
     // clean up players who left
@@ -368,9 +372,10 @@ export class Room {
     if (h.mini) club = 'putter';
     if (h.drive && club !== 'driver' && club !== 'wood') club = 'driver';
 
-    const opts = { t0: (t - this.holeStart) / 1000, rng: this.rng, isTee: p.ball.strokes === 0, plugged: !!p.ball.plugged };
+    const opts = { t0: (t - this.holeStart) / 1000, rng: this.rng, isTee: p.ball.strokes === 0, plugged: !!p.ball.plugged,
+      shape: club !== 'putter' && SHAPES[data.shape] ? data.shape : 'straight', hand: data.hand === 'L' ? 'L' : 'R' };
     // read the lie (surface, rough depth, bunker type, plugged, slope under the ball) for this shot's line
-    const lie = lieInfo(h, { x: p.ball.x, y: p.ball.y }, angle, { isTee: opts.isTee, plugged: opts.plugged });
+    const lie = lieInfo(h, { x: p.ball.x, y: p.ball.y }, angle, { isTee: opts.isTee, plugged: opts.plugged, hand: opts.hand });
     opts.lieInfo = lie;
     const used = null; // no power-ups or boosts: every shot is pure skill
 
@@ -386,10 +391,12 @@ export class Room {
       const ad = aimDirEffect(club, Number.isFinite(dRaw) ? dRaw : 0, { laser });
       // power meter: timing tier → distance, accuracy, curve, contact; a hard lie magnifies mistakes
       const m = swingEffect(club, pos, target, dir, lieEffect(lie, club), { laser, pure: ad.grade === 'pure' });
-      opts.angleDeg = m.angleDeg + ad.angleDeg; opts.curve = m.curve; opts.rollMult = m.rollMult;
+      // a left-handed golfer's hooks, slices and pushes mirror a right-hander's; the direction meter is screen left/right
+      const hs = opts.hand === 'L' ? -1 : 1;
+      opts.angleDeg = m.angleDeg * hs + ad.angleDeg; opts.curve = m.curve * hs; opts.rollMult = m.rollMult; opts.shapeMult = m.shapeMult;
       opts.spinMult = m.spin; opts.scatter = this.exact ? 0 : m.scatter; // small natural variation, scaled by strike & lie
       shotPower = Math.min(1, m.power);
-      meter = { grade: m.grade, pp: m.pp, perfect: m.grade === 'perfect', power: Math.round(Math.min(1.15, Math.max(0, pos)) * 100), laser, dir: ad.grade, dirDeg: r1(ad.angleDeg), flags: m.flags, off: m.off, hook: dir < 0 };
+      meter = { grade: m.grade, pp: m.pp, perfect: m.grade === 'perfect', power: Math.round(Math.min(1.15, Math.max(0, pos)) * 100), laser, dir: ad.grade, dirDeg: r1(ad.angleDeg), flags: m.flags, off: m.off, hook: (dir < 0) !== (opts.hand === 'L'), shape: opts.shape, hand: opts.hand };
     }
     const start = { x: p.ball.x, y: p.ball.y };
     p.prev = { x: p.ball.x, y: p.ball.y, strokes: p.ball.strokes, lie: p.ball.lie, plugged: p.ball.plugged };

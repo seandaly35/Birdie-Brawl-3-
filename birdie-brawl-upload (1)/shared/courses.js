@@ -113,7 +113,7 @@ export const MODES = {
   battle:  { id: 'battle',  name: 'Battle Mode',  emoji: '⚔️', blurb: 'Race to hole out. Points by finish order, double points on the last hole.', holes: [3, 5, 9], def: 5 },
   ctp:     { id: 'ctp',     name: 'Closest to the Pin', emoji: '🎯', blurb: 'One shot per round. Closest to the cup scores big.', holes: [3, 5, 9], def: 5, label: 'Rounds' },
   longest: { id: 'longest', name: 'Longest Drive', emoji: '💥', blurb: 'One mighty drive per round. Stay in bounds! Best drive wins.', holes: [3, 5], def: 3, label: 'Rounds' },
-  cup:     { id: 'cup',     name: 'The Birdie Cup', emoji: '🏆', blurb: 'Ryder Cup-style team battle: random Red vs Blue teams, a different format every round.', holes: [1, 2, 3, 5], def: 2, label: 'Holes per round', team: true },
+  cup:     { id: 'cup',     name: 'The Birdie Cup', emoji: '🏆', blurb: 'Ryder Cup-style team battle: two random captains draft Red vs Blue and name their teams, a different format every round.', holes: [1, 2, 3, 5], def: 2, label: 'Holes per round', team: true },
   mini:    { id: 'mini',    name: 'Mini Golf',    emoji: '🎡', blurb: 'Putt-putt on wild courses with ramps, tunnels and windmills.', holes: [3, 6, 9, 18], def: 9 },
 };
 

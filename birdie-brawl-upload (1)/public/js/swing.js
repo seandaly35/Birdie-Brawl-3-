@@ -4,6 +4,12 @@
 // Nothing here is sent to anyone until the final tap; other players only see "lining up…".
 import { SWING, swingGrade, swingZones, swingEffect, AIMDIR, aimDirEffect, aimDirGrade } from '/shared/physics.js';
 
+// shot-shape buttons (labels mirror for left-handed golfers)
+const SHAPE_TXT = {
+  R: { straight: ['⬆', 'Straight', 'Flies straight down your line'], draw: ['↰', 'Draw', 'Starts right, curves right-to-left · lower, less spin, runs out'], fade: ['↱', 'Fade', 'Starts left, curves left-to-right · higher, more spin, lands softer'] },
+  L: { straight: ['⬆', 'Straight', 'Flies straight down your line'], draw: ['↱', 'Draw', 'Starts left, curves left-to-right · lower, less spin, runs out'], fade: ['↰', 'Fade', 'Starts right, curves right-to-left · higher, more spin, lands softer'] },
+};
+
 const SWEEP_MS = { putter: 1700, chip: 1500, wedge: 1450 }; // power: one pass 0 → 115 %
 const DEFAULT_SWEEP = 1400;
 const DIR_MS = { putter: 1500, chip: 1350, wedge: 1350 };   // direction: one pass left → right
@@ -27,8 +33,9 @@ const DIR_TXT = {
 };
 
 export class SwingMeter {
-  constructor(root, { onShot, onStart, onCancel, sfx }) {
-    this.root = root; this.onShot = onShot; this.onStart = onStart; this.onCancel = onCancel; this.sfx = sfx;
+  constructor(root, { onShot, onStart, onCancel, onShape, sfx }) {
+    this.root = root; this.onShot = onShot; this.onStart = onStart; this.onCancel = onCancel; this.onShape = onShape; this.sfx = sfx;
+    this.shape = 'straight'; this.hand = 'R';
     this.state = 'hidden';
     this.target = 0.8;
     this.aimDir = 0;
@@ -81,7 +88,18 @@ export class SwingMeter {
     col.append(this.dWrap, this.pWrap);
     const row = el('div', 'sw-row');
     row.append(col, this.btn);
-    r.append(this.label, this.steps, row, this.feedback, this.readout, this.x);
+    // shot shape: straight (default) / draw / fade — chosen before each swing
+    this.shapeRow = el('div', 'sw-shape');
+    this.shapeBtns = {};
+    for (const id of ['straight', 'draw', 'fade']) {
+      const b = el('button', `shp shp-${id}`);
+      b.type = 'button';
+      b.onclick = (e) => { e.stopPropagation(); if (this.state !== 'aim') return; this.setShape(id); this.sfx?.click?.(); };
+      this.shapeBtns[id] = b; this.shapeRow.appendChild(b);
+    }
+    this.shapeHint = el('div', 'shp-hint');
+    r.append(this.label, this.steps, this.shapeRow, this.shapeHint, row, this.feedback, this.readout, this.x);
+    this.renderShape();
     const press = (e) => { e.preventDefault(); e.stopPropagation(); this.press(e.timeStamp || performance.now()); };
     this.btn.addEventListener('pointerdown', press);
     r.addEventListener('pointerdown', (e) => { if (e.target !== this.x && e.target !== this.btn && this.busy) press(e); });
@@ -102,6 +120,15 @@ export class SwingMeter {
     this.ideal.style.left = `${pct(T)}%`;
   }
 
+  setShape(id) { this.shape = id; this.renderShape(); this.onShape?.(id); }
+  setHand(h) { this.hand = h === 'L' ? 'L' : 'R'; this.renderShape(); }
+  renderShape() {
+    const T = SHAPE_TXT[this.hand];
+    for (const [id, b] of Object.entries(this.shapeBtns)) { b.innerHTML = `<i>${T[id][0]}</i>${T[id][1]}`; b.classList.toggle('sel', this.shape === id); b.title = T[id][2]; b.disabled = this.state && this.state !== 'aim' && this.state !== 'hidden'; }
+    this.shapeHint.textContent = this.shape === 'straight' ? '' : `${T[this.shape][1].toUpperCase()}: ${T[this.shape][2]}`;
+    this.root.classList.toggle('shaped', this.shape !== 'straight');
+  }
+
   setStage(st) {
     this.root.dataset.stage = st; // aim | dir | power | done  (CSS highlights the active meter)
   }
@@ -114,6 +141,8 @@ export class SwingMeter {
     this.root.classList.toggle('putt', ctx.club === 'putter');
     this.setStage('aim');
     this.aimDir = 0; this.dirLocked = null;
+    if (ctx.hand) this.hand = ctx.hand;
+    this.shape = 'straight'; this.renderShape(); this.onShape?.('straight'); // straight is the default for every shot
     this.needle.style.left = '0%';
     this.zShot.classList.add('hidden'); this.feedback.innerHTML = ''; this.root.classList.remove('over-shake');
     this.dNeedle.style.left = '50%';
@@ -161,7 +190,7 @@ export class SwingMeter {
     if (this.state === 'aim') {
       // ① direction meter starts
       this.state = 'dir'; this.d0 = now;
-      this.setStage('dir');
+      this.setStage('dir'); this.renderShape();
       this.root.classList.add('swinging');
       this.label.textContent = '① DIRECTION — tap in the centre (the bright PURE strip is perfect)';
       this.btn.textContent = 'TAP!';
@@ -219,7 +248,7 @@ export class SwingMeter {
     if (g === 'perfect') { this.root.classList.add('perfect'); this.sfx?.perfectSwing?.(); }
     else if (g === 'great') this.sfx?.perfect?.();
     else this.sfx?.click();
-    this.onShot?.({ pos: this.pos, target: this.target, dir, grade: g, pp: fx.pp, aimDir: this.aimDir, dirGrade: dg });
+    this.onShot?.({ pos: this.pos, target: this.target, dir, grade: g, pp: fx.pp, aimDir: this.aimDir, dirGrade: dg, shape: this.ctx?.club === 'putter' ? 'straight' : this.shape });
   }
 
   cancel() {

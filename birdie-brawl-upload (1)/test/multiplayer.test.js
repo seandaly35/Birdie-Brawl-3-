@@ -82,8 +82,8 @@ await test('room creation, invite join, lobby, validation', async () => {
   assert.ok(a.chat.some((m) => m.text === 'nice bhat/b'), 'chat sanitized and delivered');
   assert.equal(a.emotes.length, 1, 'emote delivered, bad emote ignored');
   // full room
-  const extra = []; for (let i = 0; i < 5; i++) { const x = new Bot('P' + i); extra.push(x); assert.ok((await x.join(r.state.code)).ok); }
-  const ninth = new Bot('Nine'); assert.equal((await ninth.join(r.state.code)).ok, false, '9th player rejected');
+  const extra = []; for (let i = 0; i < 17; i++) { const x = new Bot('P' + i); extra.push(x); assert.ok((await x.join(r.state.code)).ok); }
+  const ninth = new Bot('TwentyOne'); const full = await ninth.join(r.state.code); assert.equal(full.ok, false, '21st player rejected'); assert.match(full.error, /20 players max/);
   [a, b, c, ninth, ...extra].forEach((x) => x.close());
 });
 

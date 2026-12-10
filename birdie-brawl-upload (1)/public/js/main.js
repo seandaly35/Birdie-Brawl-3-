@@ -46,6 +46,7 @@ const emit = (ev, data) => new Promise((res) => {
 
 // ---------- app state ----------
 const S = {
+  hand: store.get('bb_hand', 'R') === 'L' ? 'L' : 'R', // golfer handedness (mirrors draws/fades, hooks/slices, sidehill lies)
   screen: 'home', me: null, room: null, hole: null, holeIdx: -1, holeCount: 0, holeStart: 0, startAt: 0, deadline: 0, double: false,
   balls: new Map(), club: 'driver', clubManual: false, camMode: 'auto', chat: [], unread: 0, emotes: [], preparing: new Map(),
   watch: null, shotPending: false, ctpBoard: new Map(), invite: null, final: null, introUntil: 0, lastAimEmit: 0, boardCollapsed: window.innerWidth < 520,
@@ -163,6 +164,7 @@ function enterRoom(r) {
   history.replaceState(null, '', `/r/${r.state.code}`);
   renderChat();
   if (r.hole) { startHoleClient(r.hole, true); show('game'); renderHud(); }
+  else if (r.state.cup && r.state.phase === 'draft') { show('game'); $('#screen-game').classList.add('nohole'); renderDraft(); }
   else if (r.state.cup && ['reveal', 'roundIntro', 'roundEnd'].includes(r.state.phase)) { show('game'); resumeCupOverlay(); }
   else if (r.state.phase === 'finished') { show('lobby'); renderLobby(); }
   else { show('lobby'); renderLobby(); }
@@ -203,14 +205,14 @@ function renderLobby() {
     wrap.appendChild(d);
   }
   for (let i = st.players.length; i < Math.max(4, Math.min(8, st.players.length + 1)); i++) wrap.appendChild(el('div', 'player empty', 'Waiting for a friend…'));
-  $('#player-count').textContent = `${st.players.length}/8`;
+  $('#player-count').textContent = `${st.players.length}/${st.max || 20}`;
   // settings
   const host = isHost(), set = st.settings;
   $('.settings-card').classList.toggle('locked', !host);
   $('#host-note').textContent = host ? 'You pick!' : 'Host picks';
   const modes = $('#modes'); modes.innerHTML = '';
   for (const m of Object.values(MODES)) {
-    const b = el('button', 'mode' + (set.mode === m.id ? ' sel' : ''));
+    const b = el('button', 'mode' + (set.mode === m.id ? ' sel' : '')); b.dataset.mode = m.id;
     b.append(el('span', 'me1', m.emoji), el('b', '', m.name), el('small', '', m.blurb));
     b.onclick = () => { if (!host) return; sfx.click(); emit('room:settings', { ...set, mode: m.id, holes: m.def, course: m.id === 'mini' ? 'mini' : set.course === 'mini' ? 'tropical' : set.course }); };
     modes.appendChild(b);
@@ -268,11 +270,11 @@ function renderLobby() {
   $('#wait-host').classList.toggle('hidden', host);
   const n = st.players.filter((p) => p.connected).length;
   if (cupMode) {
-    const ok = n >= 2 && n % 2 === 0;
-    $('#btn-start').textContent = ok ? `START CUP 🏆 (${n / 2} vs ${n / 2})` : n < 2 ? 'Need at least 2 golfers' : `Need an even number (${n} here)`;
+    const ok = n >= 2;
+    $('#btn-start').textContent = ok ? `START CUP 🏆 (${Math.ceil(n / 2)} vs ${Math.floor(n / 2)}${n > 2 ? ' · captains draft' : ''})` : 'Need at least 2 golfers';
     $('#btn-start').disabled = !ok;
     $('#btn-start').classList.toggle('cup-start', true);
-    $('#wait-host').textContent = ok ? 'Waiting for the host to START CUP… 🏆' : `Waiting for golfers — the Cup needs an even number (${n} here)`;
+    $('#wait-host').textContent = ok ? `Waiting for the host to START CUP… 🏆 ${n > 2 ? 'Two random captains will draft the teams.' : ''}` : 'Waiting for golfers — the Cup needs at least 2';
   } else {
     $('#btn-start').disabled = false; $('#btn-start').classList.remove('cup-start');
     $('#btn-start').textContent = st.players.length < 2 ? 'Tee Off Solo (practice) ⛳' : `Tee Off with ${st.players.length} players! ⛳`;
@@ -324,7 +326,7 @@ function renderChat() {
 }
 function chatEl(m) {
   const d = el('div', 'msg' + (m.sys ? ' sys' : '') + (m.team ? ' team-' + m.team : ''));
-  if (m.team) d.appendChild(el('span', 'tm-tag', `${TEAMS[m.team].short} TEAM`));
+  if (m.team) d.appendChild(el('span', 'tm-tag', `${tShort(m.team)} TEAM`));
   if (!m.sys) { const b = el('b', '', m.name); b.style.color = m.color; d.appendChild(b); }
   d.appendChild(document.createTextNode(m.text));
   return d;
@@ -337,7 +339,7 @@ function renderChatTabs() {
   $('#chat-tabs').classList.toggle('hidden', !t);
   if (!t) S.chatTeam = false;
   document.querySelectorAll('#chat-tabs button').forEach((b) => b.classList.toggle('sel', (b.dataset.ch === 'team') === !!S.chatTeam));
-  if (t) $('#chat-tabs button[data-ch=team]').textContent = `${TEAMS[t].emoji} ${TEAMS[t].name} only`;
+  if (t) $('#chat-tabs button[data-ch=team]').textContent = `${TEAMS[t].emoji} ${tName(t)} only`;
   $('#chat-input').placeholder = S.chatTeam ? 'Secret team strategy… 🤫' : 'Talk some (friendly) trash…';
 }
 function openChat() { renderChatTabs(); $('#chat').classList.add('open'); S.unread = 0; updateUnread(); const l = $('#chat-list'); l.scrollTop = l.scrollHeight; }
@@ -366,6 +368,7 @@ function initSocial() {
   $('#m-howto').onclick = () => { closeMenu(); openModal('howto'); };
   $('#m-sound').onclick = () => { setMuted(!isMuted()); updateSoundBtn(); };
   $('#m-crowd').onclick = () => { setCrowdMuted(!crowdMuted()); updateSoundBtn(); };
+  $('#m-hand').onclick = () => { S.hand = S.hand === 'L' ? 'R' : 'L'; store.set('bb_hand', S.hand); swing.setHand(S.hand); updateSoundBtn(); renderShotInfo(); };
   $('#modal-x').onclick = () => $('#modal').classList.add('hidden');
   $('#modal').onclick = (e) => { if (e.target.id === 'modal') $('#modal').classList.add('hidden'); };
   $('#btn-view').onclick = () => { S.camMode = S.camMode === 'overview' ? 'auto' : 'overview'; frameCamera(true); sfx.click(); };
@@ -373,7 +376,7 @@ function initSocial() {
   $('#greeninfo').onclick = () => { toggleGreenZoom(); sfx.click(); };
   updateSoundBtn();
 }
-function updateSoundBtn() { $('#m-sound').textContent = isMuted() ? '🔇 Sound: Off' : '🔊 Sound: On'; $('#m-crowd').textContent = crowdMuted() ? '🏟️ Crowd noise: Off' : '🏟️ Crowd noise: On'; }
+function updateSoundBtn() { $('#m-hand').textContent = S.hand === 'L' ? '🏌️ Golfer: Left-handed' : '🏌️ Golfer: Right-handed'; $('#m-sound').textContent = isMuted() ? '🔇 Sound: Off' : '🔊 Sound: On'; $('#m-crowd').textContent = crowdMuted() ? '🏟️ Crowd noise: Off' : '🏟️ Crowd noise: On'; }
 function openMenu() {
   document.querySelectorAll('.host-only').forEach((b) => b.classList.toggle('hidden', !isHost() || S.screen !== 'game'));
   $('#menu').classList.remove('hidden');
@@ -387,6 +390,8 @@ async function openModal(kind) {
     body.innerHTML = `<h2>How to play ⛳</h2>
       <p><b>Aim:</b> tap or drag on the course to pick the exact spot you want the ball to land (or, with the putter, stop). The dotted arc shows the flight, wind included. Only you can see your aim.</p>
       <p><b>Swing (2 taps):</b> press <b>START SWING</b>. <b>① Direction:</b> a marker slides left ↔ right; tap when it's in the green <b>CENTER</b> to hit your line exactly. Tapping in LEFT/RIGHT bends the shot a little that way, FAR LEFT/RIGHT a lot. <b>② Power:</b> a needle then sweeps the power bar; stop it on the white line in the narrow gold <b>PERFECT</b> zone to reach the spot you aimed at. Around it are <b>GREAT</b> (green) and <b>GOOD</b> (yellow); further out is <b>EARLY / LATE</b> and then <b>POOR</b>. Stopping early comes up short. Stopping late is an <b>OVERSWING</b>: it never goes further, it costs accuracy and contact and hooks or slices (and loses distance when it's bad). Perfect power with a <b>PURE</b> direction tap is a <b>PERFECT PERFECT</b>. Long clubs have tighter windows than wedges.</p>
+      <p><b>Shot shape:</b> before each swing pick <b>Straight</b> (the default), <b>Draw</b> or <b>Fade</b>. A draw starts right and curves back right-to-left, flies lower and runs out. A fade starts left, curves left-to-right, flies higher and lands softer. Both bend back to your aim line and carry a touch less than straight. Use them to get round doglegs and trees, or to hold a shot against the wind. Left-handed? Switch it in the ☰ menu and everything mirrors.</p>
+      <p><b>Ryder Cup draft:</b> two random captains (Red and Blue) take turns picking the rest of the room, Red first, then each captain names their team.</p>
       <p><b>Lies & conditions:</b> the aim guide shows where the ball lands in <b>still air</b>, so allow for the wind yourself. Light rough, heavy rough, deep rough, fairway and greenside bunkers, plugged lies and uphill/downhill/sidehill slopes all change distance, spin and accuracy; the panel above your clubs tells you what you're dealing with. Fairways roll and tilt, so the ball doesn't always stop where it lands.</p>
       <p><b>Clubs:</b> the ★ club is recommended for your distance. Driver goes farthest; wedges stop fast; the putter rolls along the ground.</p>
       <ul><li>🏖️ Bunkers & rough eat distance and accuracy</li><li>🌊 Water / out of bounds = +1 penalty, replay from your last spot</li><li>➰ Arrows on greens show the slope — the ball will break that way</li><li>🌬️ Wind is a big deal: it pushes the ball the whole time it's in the air (and a little as it rolls). Check the wind box (speed, LIGHT → EXTREME, gusts) and aim upwind. Gusts come and go, the same for everyone.</li><li>⛳ Greens: every green has its own speed (stimp), firmness and moisture — check the ⛳ box next to the wind. High, spinning wedges bite (and can spin back on soft greens); low, fast shots skip and release; downhill landings run out, uphill ones hold; side slopes kick the ball. No two landings are exactly alike.</li><li>🔍 Tap <b>🔍 GREEN</b> (or press Z) before your shot to zoom in and read the green: contour lines, shading, downhill arrows (white gentle · yellow medium · red steep), highs and lows. Pinch or scroll to zoom by hand; tap 🔍 again to go back. Only you see your view.</li><li>🚫 No power-ups or boosts — it's all skill, club choice, wind and reading the greens.</li><li>🏟️ Tournament galleries: the crowd applauds when you find the green, cheers close approaches and roars for long putts, chip-ins and aces. Everyone hears the same reaction. Turn the crowd noise off in the ☰ menu if you prefer.</li><li>🌀 Moving obstacles (mini-golf windmills &amp; tunnels, rooftop drones &amp; service carts) keep moving — time your shot!</li></ul>
@@ -491,7 +496,7 @@ function availableClubs() {
 // the lie under my ball for the current line (rough depth, bunker, plugged, slope…)
 function myLie() {
   const b = myBall(); if (!b || !S.hole) return null;
-  return lieInfo(S.hole, { x: b.x, y: b.y }, S.aimAngle ?? -Math.PI / 2, { isTee: me()?.ball?.strokes === 0, plugged: !!me()?.ball?.plugged });
+  return lieInfo(S.hole, { x: b.x, y: b.y }, S.aimAngle ?? -Math.PI / 2, { isTee: me()?.ball?.strokes === 0, plugged: !!me()?.ball?.plugged, hand: S.hand });
 }
 function clubReach(id, surf) {
   const c = CLUBS[id];
@@ -639,7 +644,7 @@ function renderCtpLive() {
   const pts = c.points || { R: 0, B: 0 };
   box.innerHTML = `<h4>${finale ? '🏆 FINAL EVENT · CLOSEST TO THE PIN' : '📍 CLOSEST TO THE PIN'}</h4>` +
     sorted.map((p) => `<div class="cl-row ${p.team}${best && best.id === p.id ? ' best' : ''}"><span>${best && best.id === p.id ? '🎯 ' : ''}${esc(p.name)}</span><b>${fmt(S.ctpBoard.get(p.id))}</b></div>`).join('') +
-    `<div class="cl-team"><span class="r">RED ${fmt(teamBest('R'))}</span><span class="b">BLUE ${fmt(teamBest('B'))}</span></div>` +
+    `<div class="cl-team"><span class="r">${esc(tShort('R'))} ${fmt(teamBest('R'))}</span><span class="b">${esc(tShort('B'))} ${fmt(teamBest('B'))}</span></div>` +
     `<div class="cl-team" style="font-size:11px;opacity:.85"><span class="r">Cup ${fmtPts(pts.R)}</span><span>–</span><span class="b">${fmtPts(pts.B)}</span></div>`;
 }
 function shotFeedback(a) {
@@ -655,7 +660,8 @@ function shotFeedback(a) {
       controlled: ['Controlled — came up a bit short', 'info'], overswing: [`OVERSWING! ${curve}`, 'bad'],
     }[a.meter.grade];
     const dt = { pure: 'pure line', center: 'on line', 'slight-left': 'a touch left', 'slight-right': 'a touch right', 'far-left': 'pulled left', 'far-right': 'pushed right' }[a.meter.dir];
-    if (t) toast(`${t[0]} · POWER ${a.meter.power}%${dt ? ` · ${dt}` : ''}`, t[1], 1900);
+    const shp = a.meter.shape && a.meter.shape !== 'straight' ? ` · ${a.meter.shape.toUpperCase()}` : '';
+    if (t) toast(`${t[0]}${shp} · POWER ${a.meter.power}%${dt ? ` · ${dt}` : ''}`, t[1], 1900);
     if (a.from && ['heavy', 'deep', 'plugged', 'pot', 'fwbunker'].includes(a.from.key) && a.pid === S.me?.id) setTimeout(() => toast(`From the ${a.from.name.toLowerCase()} — it cost you`, 'info', 1500), 900);
   }
   if (a.club !== 'putter' && a.power < 0.08) { msg = 'Whiff?! 😂'; kind = 'bad'; }
@@ -841,6 +847,7 @@ function cameraTick() {
 // =====================================================================
 const swing = new SwingMeter($('#swing'), {
   sfx,
+  onShape: () => { S.shapeV = (S.shapeV || 0) + 1; renderShotInfo(); },
   onStart: () => { setPreparing(true); $('#emote-pop').classList.add('hidden'); if (S.camMode === 'green') { $('#swing').classList.remove('compact'); setTimeout(() => frameCamera(), 50); } },
   onCancel: () => setPreparing(false),
   onShot: (r) => {
@@ -865,7 +872,7 @@ function resetAim() {
 // judging the wind is the golfer's job (the HUD shows its speed, direction and gusts)
 function fullDist() {
   const b = myBall(); if (!b || !S.hole) return 1;
-  const L = predictLanding(S.hole, { x: b.x, y: b.y }, S.club, S.aimAngle ?? 0, 1, { t0: holeNow(), isTee: me()?.ball?.strokes === 0, plugged: !!me()?.ball?.plugged, powerMult: 1, calm: true });
+  const L = predictLanding(S.hole, { x: b.x, y: b.y }, S.club, S.aimAngle ?? 0, 1, { t0: holeNow(), isTee: me()?.ball?.strokes === 0, plugged: !!me()?.ball?.plugged, powerMult: 1, calm: true, shape: S.club === 'putter' ? 'straight' : swing.shape, hand: S.hand });
   return Math.max(1, Math.hypot(L.x - b.x, L.y - b.y));
 }
 // power needed to reach the spot you aimed at → where the PERFECT zone sits on the meter
@@ -957,7 +964,7 @@ async function shoot(r) {
   S.shotPending = true;
   if (S.camMode === 'green' || S.camMode === 'free') { S.camMode = 'auto'; R.greenRead = false; renderGreenUi(); }
   const angle = S.aimAngle ?? 0;
-  const res = await emit('shot', { club: S.club, angle, power: Math.max(0.02, Math.min(1, r.pos)), swing: { pos: r.pos, target: r.target, dir: r.dir, aimDir: r.aimDir } });
+  const res = await emit('shot', { club: S.club, angle, power: Math.max(0.02, Math.min(1, r.pos)), shape: r.shape || 'straight', hand: S.hand, swing: { pos: r.pos, target: r.target, dir: r.dir, aimDir: r.aimDir } });
   if (!res.ok) { S.shotPending = false; toast(res.error, 'info'); swing.hide(); }
   setPreparing(false);
 }
@@ -970,7 +977,7 @@ function updateSwing() {
       if (swing.state === 'sent' && !S.shotPending) { /* waiting for ball to start moving */ }
       else {
         const b = myBall();
-        swing.show({ club: S.club, lie: b ? surfaceAt(S.hole, b.x, b.y) : 'tee', laser: false, firstTime: S.shownHint < 2 });
+        swing.show({ club: S.club, lie: b ? surfaceAt(S.hole, b.x, b.y) : 'tee', laser: false, firstTime: S.shownHint < 2, hand: S.hand });
         measureHud(); frameCamera();
       }
     }
@@ -1094,7 +1101,7 @@ function scoreText(p, mode) {
 function renderBoard() {
   const st = S.room; if (!st) return;
   // the on-course scoreboards show the room's real standings
-  R.crowd.boardData = st.cup ? [{ n: 'TEAM RED', v: fmtPts(st.cup.points?.R ?? 0) }, { n: 'TEAM BLUE', v: fmtPts(st.cup.points?.B ?? 0) }]
+  R.crowd.boardData = st.cup ? [{ n: tShort('R'), v: fmtPts(st.cup.points?.R ?? 0) }, { n: tShort('B'), v: fmtPts(st.cup.points?.B ?? 0) }]
     : (st.standings || []).slice(0, 4).map((s) => { const p = player(s.pid); return p ? { n: p.name, v: scoreText(p, st.settings.mode) } : null; }).filter(Boolean);
   if (st.cup) return renderCupBoard();
   const board = $('#board'); board.innerHTML = '';
@@ -1104,6 +1111,7 @@ function renderBoard() {
   head.append(el('span', '', mode === 'battle' || mode === 'ctp' ? 'PTS' : mode === 'longest' ? 'BEST' : 'LEADERBOARD'), el('span', '', S.boardCollapsed ? '▼' : '▲'));
   head.onclick = () => { S.boardCollapsed = !S.boardCollapsed; renderBoard(); };
   board.appendChild(head);
+  board.classList.toggle('many', st.standings.length > 10); // big rooms: compact rows, scroll, your row stays pinned
   for (const s of st.standings) {
     const p = player(s.pid); if (!p) continue;
     const row = el('div', 'brow' + (p.id === S.me?.id ? ' me' : '') + (p.connected ? '' : ' off'));
@@ -1163,16 +1171,17 @@ function labelClass(l = '') { return /One|ACE/.test(l) ? 'ace' : /Eagle|Albatros
 function showHoleEnd(d) {
   const mode = S.room.settings.mode;
   const ov = $('#holeend'); ov.innerHTML = '';
-  const card = el('div', 'ov-card');
+  const card = el('div', 'ov-card' + (d.results.length > 10 ? ' many' : ''));
   const h = S.hole;
   card.append(el('div', 'ov-title', h.drive ? `Round ${h.num} results` : mode === 'ctp' ? `Round ${h.num} results` : `Hole ${d.holeIdx + 1} complete`));
   card.append(el('div', 'ov-sub', d.last ? 'Final results coming up…' : `Next ${h.drive || mode === 'ctp' ? 'round' : 'hole'} in a few seconds`));
   const resBy = new Map(d.results.map((r) => [r.pid, r]));
+  const list = el('div', 'res-list'); card.append(list);
   d.standings.forEach((s, i) => {
     const p = player(s.pid); if (!p) return;
     const r = resBy.get(s.pid) || {};
     const row = el('div', 'res-row' + (s.pid === S.me?.id ? ' me' : ''));
-    row.style.animationDelay = `${i * 0.06}s`;
+    row.style.animationDelay = `${Math.min(i, 12) * 0.05}s`;
     row.append(el('span', 'rk', s.rank === 1 ? '🥇' : s.rank === 2 ? '🥈' : s.rank === 3 ? '🥉' : s.rank), avatarCanvas(p.avatar, 36), el('span', 'nm', p.name));
     let lab = r.label || '';
     if (mode === 'battle' && r.pts !== undefined) lab = `${r.label} · +${r.pts}`;
@@ -1180,7 +1189,7 @@ function showHoleEnd(d) {
     const labEl = el('span', 'lab ' + labelClass(r.label), lab);
     const tot = mode === 'classic' || mode === 'mini' ? fmtToPar(s.toPar) : mode === 'longest' ? `${s.best}y` : `${s.points}`;
     row.append(labEl, el('span', 'tot', tot));
-    card.append(row);
+    list.append(row);
   });
   const bar = el('div', 'next-bar'); const fill = el('div'); bar.append(fill); card.append(bar);
   ov.append(card);
@@ -1194,10 +1203,10 @@ function showFinal(res) {
   $('#holeend').classList.add('hidden');
   const ov = $('#final'); ov.innerHTML = '';
   const mode = res.settings.mode;
-  const card = el('div', 'ov-card');
+  const card = el('div', 'ov-card' + (res.standings.length > 10 ? ' many' : ''));
   const winner = res.standings[0];
   const tied = res.standings.filter((s) => s.rank === 1);
-  card.append(el('div', 'ov-title', tied.length > 1 ? `🤝 It's a tie! ${tied.map((s) => s.name).join(' & ')}` : winner?.pid === S.me?.id ? '🏆 YOU WIN! 🏆' : `🏆 ${winner?.name || ''} wins!`));
+  card.append(el('div', 'ov-title', tied.length > 3 ? `🤝 It's a ${tied.length}-way tie!` : tied.length > 1 ? `🤝 It's a tie! ${tied.map((s) => s.name).join(' & ')}` : winner?.pid === S.me?.id ? '🏆 YOU WIN! 🏆' : `🏆 ${winner?.name || ''} wins!`));
   card.append(el('div', 'ov-sub', `${MODES[mode].emoji} ${MODES[mode].name} · ${COURSES[res.settings.course].name}`));
   const pod = el('div', 'podium');
   const order = [1, 0, 2];
@@ -1211,11 +1220,12 @@ function showFinal(res) {
     pod.append(d);
   }
   card.append(pod);
+  const flist = el('div', 'res-list'); card.append(flist);
   res.standings.slice(3).forEach((s) => {
     const p = res.players.find((x) => x.id === s.pid);
     const row = el('div', 'res-row' + (s.pid === S.me?.id ? ' me' : ''));
     row.append(el('span', 'rk', s.rank), avatarCanvas(p.avatar, 32), el('span', 'nm', p.name), el('span', 'tot', finalScore(s, mode)));
-    card.append(row);
+    flist.append(row);
   });
   if (res.awards.length) {
     const aw = el('div', 'awards');
@@ -1296,7 +1306,9 @@ socket.on('state', (st) => {
 
   }
   if (st.phase === 'lobby' && S.screen === 'game') { show('lobby'); renderLobby(); $('#final').classList.add('hidden'); $('#cupov').classList.add('hidden'); }
-  if (st.cup && S.screen === 'game') { renderCupBar(); if (S.choose && !st.cup.units?.some((u) => u.id === S.choose.unitId && u.choosing)) hideChoose(); }
+  if (st.phase === 'draft' && st.cup?.draft) { if (S.screen !== 'game') { show('game'); S.hole = null; $('#screen-game').classList.add('nohole'); } renderDraft(); }
+  else if (prev?.phase === 'draft' && st.phase !== 'draft') stopDraftClock();
+  if (st.cup && S.screen === 'game' && st.phase !== 'draft') { renderCupBar(); if (S.choose && !st.cup.units?.some((u) => u.id === S.choose.unitId && u.choosing)) hideChoose(); }
 });
 socket.on('game:start', () => { $('#final').classList.add('hidden'); closeChat(); });
 socket.on('hole:start', (h) => { show('game'); startHoleClient(h); });
@@ -1311,7 +1323,8 @@ socket.on('hole:end', (d) => {
   if (d.last) return;
 });
 socket.on('game:end', (res) => { if (S.hole) cheer(3, S.hole.pin.x, S.hole.pin.y, 7); setTimeout(() => (res.cup ? showCupFinal(res) : showFinal(res)), res.cup ? 300 : 1200); }); // the winner: standing ovation
-socket.on('cup:teams', (t) => { show('game'); S.hole = null; $('#screen-game').classList.add('nohole'); showReveal(t); });
+socket.on('cup:draft', (e) => onDraftEvent(e));
+socket.on('cup:teams', (t) => { stopDraftClock(); show('game'); S.hole = null; $('#screen-game').classList.add('nohole'); showReveal(t); });
 socket.on('cup:round', (r) => { show('game'); S.hole = null; $('#screen-game').classList.add('nohole'); renderCupBar(); showRoundIntro(r); });
 socket.on('cup:roundEnd', (r) => { crowd.react(2); $('#screen-game').classList.add('nohole'); showRoundEnd(r); });
 socket.on('cup:choose', (c) => { if (c.members.includes(S.me?.id)) { S.choose = c; renderChoose(); sfx.powerup(); } else { const n = c.members.map((x) => player(x)?.name).join(' & '); feed(`🎯 ${n} are picking their best shot…`); } });
@@ -1380,7 +1393,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 function aimGuide(b, clubId, angle, power, color, isTee) {
-  const opts = { t0: holeNow(), isTee, powerMult: 1, calm: true, plugged: !!me()?.ball?.plugged };
+  const opts = { t0: holeNow(), isTee, powerMult: 1, calm: true, plugged: !!me()?.ball?.plugged, shape: clubId === 'putter' ? 'straight' : swing.shape, hand: S.hand };
   const L = predictLanding(S.hole, { x: b.x, y: b.y }, clubId, angle, power, opts);
   if (L.putt) return { putt: true, from: { x: b.x, y: b.y }, land: { x: L.x, y: L.y }, color };
   // the landing circle shows how much a good strike from this lie can stray
@@ -1393,6 +1406,9 @@ function aimGuide(b, clubId, angle, power, color, isTee) {
 // =====================================================================
 // THE BIRDIE CUP — team UI
 // =====================================================================
+// custom team names (set by the captains after the draft); Red/Blue colours always stay
+const tName = (t) => S.room?.cup?.names?.[t] || TEAMS[t].name;
+const tShort = (t) => { const n = S.room?.cup?.names?.[t]; return n && n !== TEAMS[t].name ? n.toUpperCase() : TEAMS[t].short; };
 const fmtPts = (n) => { const w = Math.floor(n), h = n - w >= 0.5; return w === 0 && h ? '½' : `${w}${h ? '½' : ''}`; };
 const short = (n = '') => (n.length > 9 ? n.slice(0, 8) + '…' : n);
 function teamNames(ids, team) {
@@ -1439,7 +1455,7 @@ function renderCupLobby(st, host) {
   const per = Math.max(1, Math.ceil(n / 2));
   for (const t of ['R', 'B']) {
     const col = el('div', `tcol t${t}`);
-    col.appendChild(el('div', 'th', `${TEAMS[t].emoji} ${TEAMS[t].name}`));
+    col.appendChild(el('div', 'th', `${TEAMS[t].emoji} ${tName(t)}`));
     if (last && last[t].every((id) => player(id))) {
       for (const id of last[t]) { const r = el('div', 'tslot filled'); r.append(avatarCanvas(player(id).avatar, 28), el('span', '', player(id).name)); col.appendChild(r); }
     } else for (let i = 0; i < per; i++) col.appendChild(el('div', 'tslot', '?'));
@@ -1455,7 +1471,7 @@ function renderCupBar() {
   bar.classList.toggle('hidden', !c || S.screen !== 'game');
   if (!c) return;
   bar.innerHTML = '';
-  const team = (t) => { const d = el('div', `cb-team t${t}`); d.append(el('b', '', TEAMS[t].short), el('span', 'cb-pts', fmtPts(c.points[t]))); return d; };
+  const team = (t) => { const d = el('div', `cb-team t${t}`); d.append(el('b', '', tShort(t)), el('span', 'cb-pts', fmtPts(c.points[t]))); return d; };
   const mid = el('div', 'cb-mid');
   mid.appendChild(el('div', 'cb-title', c.playoff && c.round?.format === 'playoff' ? '⚡ SUDDEN DEATH' : `🏆 ${c.name.toUpperCase()}`));
   const chips = el('div', 'cb-rounds');
@@ -1495,6 +1511,8 @@ function renderCupBoard() {
     if (!m.decided && S.room.phase === 'playing') row.appendChild(el('div', 'mlive', `on hole: 🔴 ${live(m.red) || '–'}  🔵 ${live(m.blue) || '–'}`));
     if (mine || !S.boardCollapsed) board.appendChild(row);
   }
+  board.classList.toggle('many', r.matches.length > 5);
+  if (r.resting?.length) board.appendChild(el('div', 'cm-rest', `🪑 Resting this round: ${r.resting.map((id) => short(player(id)?.name || '?')).join(', ')}`));
 }
 
 // ----- scramble picker -----
@@ -1527,23 +1545,136 @@ function cupOverlay(cls) {
 }
 function hideCupOverlay() { $('#cupov').classList.add('hidden'); }
 
+// =====================================================================
+// RYDER CUP DRAFT — captains, alternating picks, team names
+// =====================================================================
+const NAME_IDEAS = ['The Bombers', 'The Pin Seekers', 'Fairway Legends', 'The Sand Savers', 'Eagle Squad', 'Grip It & Rip It', 'The Shankapotamus', 'Birdie Brigade', 'The Yips', 'Dogleg Dynasty', 'Fore Horsemen', 'Back Nine Bandits', 'The Mulligans', 'Putt Pirates', 'Wedge Wizards', 'The Draw Dawgs'];
+let draftClock = null, draftAnnounce = null;
+function stopDraftClock() { clearInterval(draftClock); draftClock = null; }
+function draftData() { return S.room?.cup?.draft || null; }
+function onDraftEvent(e) {
+  if (!S.room) return;
+  if (S.room.cup) S.room.cup.draft = e.draft; // fresher than the last state
+  if (S.room.cup && e.draft?.names) S.room.cup.names = e.draft.names;
+  S.room.phase = 'draft';
+  if (S.screen !== 'game') { show('game'); S.hole = null; $('#screen-game').classList.add('nohole'); }
+  if (e.type === 'captains') { closeChat(); sfx.whoosh(); setTimeout(() => sfx.cheer?.(), 900); }
+  if (e.type === 'pick' && e.pick) { draftAnnounce = { ...e.pick, at: performance.now() }; e.pick.pid === S.me?.id ? sfx.cheer?.() : sfx.pop(); }
+  if (e.type === 'turn' && e.draft?.captains?.[e.draft.turn] === S.me?.id) { sfx.perfect?.(); toast("🎙️ You're on the clock — make your pick!", 'good', 2200); }
+  if (e.type === 'naming' && (e.draft.captains.R === S.me?.id || e.draft.captains.B === S.me?.id)) toast('✍️ Name your team!', 'good', 2200);
+  renderDraft();
+}
+function draftCard(id, { cls = '', cap = false, onPick = null } = {}) {
+  const p = player(id) || { name: '?', avatar: {} };
+  const c = el(onPick ? 'button' : 'div', `dr-card ${cls}${id === S.me?.id ? ' me' : ''}${p.connected === false ? ' away' : ''}`);
+  c.append(avatarCanvas(p.avatar, 44), el('span', 'dr-name', p.name));
+  if (cap) c.appendChild(el('b', 'dr-c', 'C'));
+  if (p.connected === false) c.appendChild(el('i', 'dr-away', 'offline'));
+  if (onPick) { c.type = 'button'; c.onclick = onPick; }
+  return c;
+}
+function renderDraft() {
+  const d = draftData(); if (!d) return;
+  hideChoose?.();
+  const ov = $('#cupov');
+  if (!ov.classList.contains('draft')) { cupOverlay('draft'); }
+  ov.classList.remove('hidden');
+  const me = S.me?.id, myCapSide = d.captains.R === me ? 'R' : d.captains.B === me ? 'B' : null;
+  const host = S.room.hostId === me, turnCap = d.captains[d.turn], turnP = player(turnCap);
+  const nm = (t) => esc(d.names?.[t] || TEAMS[t].name);
+  // keep the name being typed if the panel re-renders
+  const typing = document.activeElement?.id === 'dr-name-in' ? document.activeElement.value : null;
+  let html = `<div class="dr"><div class="dr-kicker">${esc(CUP_NAME)} · TEAM DRAFT</div>`;
+  if (d.stage === 'captains') {
+    html += `<div class="dr-capshow"><div class="dr-capcard tR" id="dr-capR"><div class="dr-caplbl">${TEAMS.R.emoji} RED CAPTAIN</div></div><div class="dr-vs">VS</div><div class="dr-capcard tB" id="dr-capB"><div class="dr-caplbl">${TEAMS.B.emoji} BLUE CAPTAIN</div></div></div>
+      <div class="dr-status big">${d.pool.length ? 'Red picks first. Captains alternate until everyone is on a team.' : 'One golfer per team — no draft needed!'}</div></div>`;
+    ov.innerHTML = html;
+    for (const t of ['R', 'B']) { const pc = player(d.captains[t]); const box = $(`#dr-cap${t}`); if (pc && box) { const cv = avatarCanvas(pc.avatar, 96); cv.className = 'dr-capav'; box.append(cv, el('div', 'dr-capname', pc.name)); } }
+    return;
+  }
+  const status = d.stage === 'drafting'
+    ? (turnCap === me ? `<b class="t${d.turn}">YOU'RE ON THE CLOCK</b> — tap a golfer to add them to ${nm(d.turn)}` : `${TEAMS[d.turn].emoji} <b class="t${d.turn}">${esc(turnP?.name || '?')}</b> is picking for ${nm(d.turn)}${turnP?.connected === false ? ' <span class="dr-warn">(disconnected — waiting)</span>' : ''}`)
+    : d.stage === 'naming' ? (myCapSide ? '✍️ Name your team, then confirm' : '✍️ The captains are naming their teams…') : '';
+  html += `<div class="dr-status">${status} <span class="dr-clock" id="dr-clock"></span></div>`;
+  html += `<div class="dr-ticker" id="dr-ticker"></div>`;
+  html += `<div class="dr-stage"><div class="dr-team tR${d.stage === 'drafting' && d.turn === 'R' ? ' onclock' : ''}"><div class="dr-tname">${TEAMS.R.emoji} ${nm('R')}${d.confirmed?.R ? ' ✓' : ''}</div><div class="dr-roster" id="dr-R"></div></div>`;
+  html += d.stage === 'drafting' ? `<div class="dr-pool"><div class="dr-pool-h">AVAILABLE · ${d.pool.length}</div><div class="dr-cards" id="dr-pool"></div></div>` : `<div class="dr-pool naming" id="dr-namebox"></div>`;
+  html += `<div class="dr-team tB${d.stage === 'drafting' && d.turn === 'B' ? ' onclock' : ''}"><div class="dr-tname">${TEAMS.B.emoji} ${nm('B')}${d.confirmed?.B ? ' ✓' : ''}</div><div class="dr-roster" id="dr-B"></div></div></div>`;
+  html += `<div class="dr-host" id="dr-host"></div></div>`;
+  ov.innerHTML = html;
+  for (const t of ['R', 'B']) {
+    const box = $(`#dr-${t}`);
+    for (const id of d.teams[t]) box.appendChild(draftCard(id, { cls: `t${t}`, cap: d.captains[t] === id }));
+    const others = d.teams[t === 'R' ? 'B' : 'R'].length;
+    if (d.stage === 'drafting') for (let k = d.teams[t].length; k < Math.ceil((d.teams.R.length + d.teams.B.length + d.pool.length) / 2); k++) box.appendChild(el('div', 'dr-slot', '—'));
+    void others;
+  }
+  if (d.stage === 'drafting') {
+    const pool = $('#dr-pool');
+    const canPick = turnCap === me || (host && turnP?.connected === false);
+    for (const id of d.pool) pool.appendChild(draftCard(id, { cls: canPick ? 'pickable' : '', onPick: canPick ? async () => { const r = await emit('draft:pick', id); if (!r.ok) toast(r.error, 'bad'); } : null }));
+  } else if (d.stage === 'naming') {
+    const box = $('#dr-namebox');
+    if (myCapSide) {
+      const cur = d.names?.[myCapSide] && d.names[myCapSide] !== TEAMS[myCapSide].name ? d.names[myCapSide] : '';
+      box.innerHTML = `<div class="dr-name-h t${myCapSide}">${TEAMS[myCapSide].emoji} Captain, name your team</div>
+        <input id="dr-name-in" maxlength="24" placeholder="e.g. ${myCapSide === 'R' ? 'The Bombers' : 'The Pin Seekers'}" value="${esc(typing ?? cur)}">
+        <div class="dr-ideas" id="dr-ideas"></div>
+        <button class="btn btn-primary" id="dr-name-ok">${d.confirmed?.[myCapSide] ? '✓ Confirmed — change it' : 'CONFIRM NAME'}</button>`;
+      const ideas = $('#dr-ideas');
+      for (const n of [...NAME_IDEAS].sort(() => Math.random() - 0.5).slice(0, 4)) { const b = el('button', 'dr-idea', n); b.onclick = () => { $('#dr-name-in').value = n; }; ideas.appendChild(b); }
+      const send = async () => { const r = await emit('draft:name', { name: $('#dr-name-in').value, confirm: true }); if (!r.ok) toast(r.error, 'bad'); else sfx.perfect?.(); };
+      $('#dr-name-ok').onclick = send;
+      $('#dr-name-in').onkeydown = (e) => { if (e.key === 'Enter') send(); };
+      if (typing !== null) { const i = $('#dr-name-in'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+    } else box.innerHTML = `<div class="dr-wait">✍️ Waiting for the captains…<br><span class="tR">${TEAMS.R.emoji} ${d.confirmed?.R ? 'ready' : 'thinking'}</span> · <span class="tB">${TEAMS.B.emoji} ${d.confirmed?.B ? 'ready' : 'thinking'}</span></div>`;
+  }
+  // host tools when a captain has dropped
+  const hb = $('#dr-host');
+  if (host) for (const t of ['R', 'B']) {
+    const c = player(d.captains[t]);
+    if (c && c.connected === false) {
+      const row = el('div', 'dr-hostrow', `👑 ${esc(c.name)} (${TEAMS[t].short} captain) has dropped. `);
+      const cands = [...d.teams[t].filter((x) => x !== d.captains[t]), ...(d.stage === 'drafting' ? d.pool : [])].filter((x) => player(x)?.connected);
+      for (const id of cands.slice(0, 6)) { const b = el('button', 'dr-idea', `Make ${player(id)?.name} captain`); b.onclick = async () => { const r = await emit('draft:captain', { team: t, pid: id }); if (!r.ok) toast(r.error, 'bad'); }; row.appendChild(b); }
+      if (d.stage === 'drafting' && d.turn === t) row.appendChild(el('span', 'dr-note', ' …or tap a golfer to pick for them.'));
+      hb.appendChild(row);
+    }
+  }
+  // latest pick announcement
+  if (draftAnnounce && performance.now() - draftAnnounce.at < 3200) {
+    const p = player(draftAnnounce.pid), tk = $('#dr-ticker');
+    tk.innerHTML = `<span class="dr-pickno">PICK #${draftAnnounce.n}</span> ${TEAMS[draftAnnounce.team].emoji} <b class="t${draftAnnounce.team}">${nm(draftAnnounce.team)}</b>${draftAnnounce.auto ? ' (auto-pick)' : ''} → <b>${esc(p?.name || '?')}</b>`;
+    tk.classList.add('show');
+  }
+  if (!draftClock) draftClock = setInterval(() => {
+    const dd = draftData(), c = $('#dr-clock'); if (!dd || !c) return;
+    const left = Math.max(0, Math.ceil((dd.deadline - serverNow()) / 1000));
+    c.textContent = dd.stage === 'drafting' || dd.stage === 'naming' ? `⏱ ${left}s` : '';
+    c.classList.toggle('low', left <= 8);
+    const tk = $('#dr-ticker'); if (tk && draftAnnounce && performance.now() - draftAnnounce.at > 3200) tk.classList.remove('show');
+  }, 250);
+}
+
 function showReveal(t) {
   closeChat();
   const ov = cupOverlay('reveal');
   const total = Math.max(3000, t.revealMs || 10000);
-  ov.innerHTML = `<div class="rv"><div class="rv-kicker">WELCOME TO</div><div class="rv-title">${esc(CUP_NAME)}</div><div class="rv-sub" id="rv-sub">Drawing the teams…</div>
-    <div class="rv-stage"><div class="rv-col tR"><div class="rv-h">${TEAMS.R.emoji} TEAM RED</div><div class="rv-slots" id="rv-R"></div></div>
+  const nm = (x) => esc((t.names && t.names[x]) || tName(x)), cap = t.captains || S.room?.cup?.captains || {};
+  ov.innerHTML = `<div class="rv"><div class="rv-kicker">WELCOME TO</div><div class="rv-title">${esc(CUP_NAME)}</div><div class="rv-sub" id="rv-sub">${t.captains ? 'THE TEAMS' : 'Drawing the teams…'}</div>
+    <div class="rv-stage"><div class="rv-col tR"><div class="rv-h">${TEAMS.R.emoji} ${nm('R')}</div><div class="rv-slots" id="rv-R"></div></div>
     <div class="rv-pool" id="rv-pool"></div>
-    <div class="rv-col tB"><div class="rv-h">${TEAMS.B.emoji} TEAM BLUE</div><div class="rv-slots" id="rv-B"></div></div></div>
+    <div class="rv-col tB"><div class="rv-h">${TEAMS.B.emoji} ${nm('B')}</div><div class="rv-slots" id="rv-B"></div></div></div>
     <div class="rv-count" id="rv-count"></div></div>`;
   const pool = $('#rv-pool');
   const order = [];
-  for (let i = 0; i < t.teams.R.length; i++) { order.push(['R', t.teams.R[i]]); order.push(['B', t.teams.B[i]]); }
+  for (let i = 0; i < Math.max(t.teams.R.length, t.teams.B.length); i++) { if (t.teams.R[i]) order.push(['R', t.teams.R[i]]); if (t.teams.B[i]) order.push(['B', t.teams.B[i]]); }
   const cards = new Map();
   for (const [, id] of [...order].sort(() => Math.random() - 0.5)) {
     const p = player(id); if (!p) continue;
     const c = el('div', 'rv-card shuffle' + (id === S.me?.id ? ' me' : ''));
     c.append(avatarCanvas(p.avatar, 40), el('span', '', p.name));
+    if (cap.R === id || cap.B === id) c.appendChild(el('b', 'rv-cap', 'C'));
     c.style.animationDelay = `${Math.random() * 0.3}s`;
     pool.appendChild(c); cards.set(id, c);
   }
@@ -1558,7 +1689,7 @@ function showReveal(t) {
     const to = c.getBoundingClientRect();
     c.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(1.2)` }, { transform: 'none' }], { duration: Math.min(500, step * 0.9), easing: 'cubic-bezier(.2,1.3,.4,1)' });
     sfx.pop();
-    if (id === S.me?.id && $('#rv-sub')) { $('#rv-sub').textContent = `You're on ${TEAMS[team].name}! ${TEAMS[team].emoji}`; $('#rv-sub').className = `rv-sub t${team}`; }
+    if (id === S.me?.id && $('#rv-sub')) { $('#rv-sub').textContent = `You're on ${(t.names && t.names[team]) || tName(team)}! ${TEAMS[team].emoji}`; $('#rv-sub').className = `rv-sub t${team}`; }
   }, shuffleMs + i * step));
   const countStart = shuffleMs + order.length * step + 300;
   ['3', '2', '1', 'TEE OFF!'].forEach((txt, i) => setTimeout(() => {
@@ -1577,7 +1708,7 @@ function showRoundIntro(r) {
   const finale = !!F.ctp && rd.idx === total - 1;
   const card = el('div', 'ri' + (finale ? ' finale' : ''));
   const pts = r.points || c?.points || { R: 0, B: 0 };
-  card.innerHTML = (finale ? `<div class="ri-final-kicker">🏆 THE CHAMPIONSHIP FINISH 🏆</div><div class="ri-final-score"><span class="r">RED ${fmtPts(pts.R)}</span><span>–</span><span class="b">${fmtPts(pts.B)} BLUE</span></div>` : '') + `<div class="ri-round">${F.playoff ? 'THE CUP IS TIED' : finale ? `FINAL EVENT · ROUND ${rd.idx + 1} OF ${total}` : `ROUND ${rd.idx + 1} OF ${total}`}</div>`;
+  card.innerHTML = (finale ? `<div class="ri-final-kicker">🏆 THE CHAMPIONSHIP FINISH 🏆</div><div class="ri-final-score"><span class="r">${esc(tShort('R'))} ${fmtPts(pts.R)}</span><span>–</span><span class="b">${fmtPts(pts.B)} ${esc(tShort('B'))}</span></div>` : '') + `<div class="ri-round">${F.playoff ? 'THE CUP IS TIED' : finale ? `FINAL EVENT · ROUND ${rd.idx + 1} OF ${total}` : `ROUND ${rd.idx + 1} OF ${total}`}</div>`;
   card.innerHTML += `
     <div class="ri-icon">${F.icon}</div><div class="ri-name">${esc(F.name)}</div><div class="ri-sub">${esc(F.sub)}</div>
     <p class="ri-rules">${esc(F.rules)}</p>
@@ -1613,7 +1744,7 @@ function showCupHoleEnd(d) {
     const mine = m.red.includes(S.me?.id) || m.blue.includes(S.me?.id);
     const row = el('div', 'hm' + (mine ? ' me' : ''));
     if (r.skipped) { row.innerHTML = `${teamNames(m.red, 'R')} <i>v</i> ${teamNames(m.blue, 'B')}<div class="hm-st">${esc(m.status)}</div>`; card.appendChild(row); continue; }
-    const wTxt = r.w === 'H' ? 'Halved' : `${TEAMS[r.w].short} wins the ${F?.ctp || F?.drive ? 'attempt' : 'hole'}`;
+    const wTxt = r.w === 'H' ? 'Halved' : `${tShort(r.w)} wins the ${F?.ctp || F?.drive ? 'attempt' : 'hole'}`;
     const score = F?.knockout ? `${r.r} left · ${r.b} left` : `${fmt(r.r)} — ${fmt(r.b)}`;
     row.innerHTML = `<div class="hm-n">${teamNames(m.red, 'R')} <i>v</i> ${teamNames(m.blue, 'B')}</div>
       <div class="hm-line"><span class="hm-sc">${esc(String(score))}</span><span class="hm-w w${r.w}">${wTxt}</span></div>
@@ -1644,7 +1775,7 @@ function showRoundEnd(r) {
   }
   card.appendChild(list);
   const g = r.gained;
-  if (!F.playoff) card.appendChild(el('div', 'rg', `+${fmtPts(g.R)} RED   ·   +${fmtPts(g.B)} BLUE`));
+  if (!F.playoff) card.appendChild(el('div', 'rg', `+${fmtPts(g.R)} ${tShort('R')}   ·   +${fmtPts(g.B)} ${tShort('B')}`));
   const big = el('div', 'bigscore');
   big.innerHTML = `<span class="tR">${fmtPts(r.points.R)}</span><small>${r.last ? 'FINAL' : 'CUP SCORE'}</small><span class="tB">${fmtPts(r.points.B)}</span>`;
   card.appendChild(big);
@@ -1685,13 +1816,13 @@ function showCupFinal(res) {
   const card = el('div', 'ov-card cup-final');
   const myT = me()?.team;
   card.innerHTML = `<div class="trophy">🏆</div><div class="cf-kicker">${esc(res.name)}${res.playoff ? ' · decided in a playoff' : ''}</div>
-    <div class="cf-title">${W === 'H' ? '🤝 The Cup is shared!' : `${TEAMS[W].emoji} ${TEAMS[W].name.toUpperCase()} WINS!`}</div>
+    <div class="cf-title">${W === 'H' ? '🤝 The Cup is shared!' : `${TEAMS[W].emoji} ${tName(W).toUpperCase()} WINS!`}</div>
     ${myT && W !== 'H' ? `<div class="cf-you">${myT === W ? 'Champions! 🎉 Your team lifts the Cup.' : 'So close — revenge next time! 💪'}</div>` : ''}
     <div class="bigscore"><span class="tR">${fmtPts(res.points.R)}</span><small>FINAL</small><span class="tB">${fmtPts(res.points.B)}</span></div>`;
   const rosters = el('div', 'rosters');
   for (const t of ['R', 'B']) {
     const col = el('div', `roster t${t}`);
-    col.appendChild(el('div', 'rh', `${TEAMS[t].emoji} ${TEAMS[t].name}`));
+    col.appendChild(el('div', 'rh', `${TEAMS[t].emoji} ${tName(t)}`));
     for (const p of res.players.filter((x) => x.team === t).sort((a, b) => b.points - a.points)) {
       const r = el('div', 'rp' + (res.mvp?.id === p.id ? ' mvp' : '') + (p.id === S.me?.id ? ' me' : ''));
       r.append(avatarCanvas(res.mvp?.id === p.id ? { ...p.avatar, hat: 'crown' } : p.avatar, 32));
@@ -1705,7 +1836,7 @@ function showCupFinal(res) {
   for (const r of res.rounds) {
     const F = CUP_FORMATS[r.format];
     const d = el('div', 'cf-r' + (r.result ? (r.result.R > r.result.B ? ' wR' : r.result.B > r.result.R ? ' wB' : ' wH') : ''));
-    d.append(el('span', '', `${F.icon} ${F.name}`), el('b', '', r.result ? (F.playoff ? (r.result.R > r.result.B ? 'RED' : r.result.B > r.result.R ? 'BLUE' : 'Halved') : `${fmtPts(r.result.R)}–${fmtPts(r.result.B)}`) : '—'));
+    d.append(el('span', '', `${F.icon} ${F.name}`), el('b', '', r.result ? (F.playoff ? (r.result.R > r.result.B ? tShort('R') : r.result.B > r.result.R ? tShort('B') : 'Halved') : `${fmtPts(r.result.R)}–${fmtPts(r.result.B)}`) : '—'));
     rounds.appendChild(d);
   }
   card.appendChild(rounds);
@@ -1721,7 +1852,7 @@ function showCupFinal(res) {
   card.append(btns);
   ov.append(card); ov.classList.remove('hidden');
   teamConfetti(W, 6000); sfx.fanfare();
-  if (W !== 'H') { card.classList.add('champions'); card.insertBefore(el('div', 'cf-champs', `${TEAMS[W].emoji} ${TEAMS[W].short} ARE THE CHAMPIONS ${TEAMS[W].emoji}`), card.children[1]); setTimeout(() => sfx.cheer?.(), 900); }
+  if (W !== 'H') { card.classList.add('champions'); card.insertBefore(el('div', 'cf-champs', `${TEAMS[W].emoji} ${tShort(W)} ARE THE CHAMPIONS ${TEAMS[W].emoji}`), card.children[1]); setTimeout(() => sfx.cheer?.(), 900); }
   if (R.hole) { for (let i = 0; i < 3; i++) setTimeout(() => R.burst(R.cam.x + (Math.random() - 0.5) * 40, R.cam.y + (Math.random() - 0.5) * 30, 'fireworks'), i * 700); }
   $('#ctp-live')?.remove();
   const hist = store.get('bb-history', []);

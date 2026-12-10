@@ -1,5 +1,5 @@
 // Golfer avatars: round, bouncy little characters drawn on canvas.
-export const COLORS = ['#ff4757', '#1ec9ff', '#ffd32a', '#2ed573', '#a55eea', '#ff9f1a', '#ff6bcb', '#3f6bff'];
+export const COLORS = ['#ff4757', '#1ec9ff', '#ffd32a', '#2ed573', '#a55eea', '#ff9f1a', '#ff6bcb', '#3f6bff', '#00b8a9', '#c0392b', '#8bc34a', '#e84393', '#0097e6', '#fdcb6e', '#6c5ce7', '#e17055', '#55efc4', '#b2bec3', '#2d3436', '#f8a5c2'];
 export const HATS = ['cap', 'visor', 'beanie', 'bucket', 'cowboy', 'crown', 'viking', 'propeller', 'none'];
 export const FACES = ['smile', 'cool', 'grin', 'wink', 'happy', 'determined', 'shock', 'silly'];
 

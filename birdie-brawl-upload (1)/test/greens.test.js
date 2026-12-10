@@ -189,7 +189,7 @@ await test('CUP: Longest Drive then Closest to the Pin always close out the Cup 
   assert.deepEqual(finaleOrder(['ctp', 'fourball', 'longest', 'singles']), ['fourball', 'singles', 'longest', 'ctp']);
   assert.ok(CUP_PRESETS.full.blurb.indexOf('Long Drive') < CUP_PRESETS.full.blurb.indexOf('Closest'));
   const cs = Array.from({ length: 4 }, client);
-  const r = await call(cs[0], 'room:create', { name: 'A', settings: { mode: 'cup', course: 'rotate', holes: 1, cupFormat: 'full' } });
+  const r = await call(cs[0], 'room:create', { name: 'A', settings: { mode: 'cup', course: 'rotate', holes: 1, cupFormat: 'full', noDraft: true } }); // (the draft has its own tests)
   for (let i = 1; i < 4; i++) await call(cs[i], 'room:join', { code: r.state.code, name: 'P' + i });
   await call(cs[0], 'game:start'); await sleep(300);
   const teams = cs[1].got.find(([e]) => e === 'cup:teams')?.[1];

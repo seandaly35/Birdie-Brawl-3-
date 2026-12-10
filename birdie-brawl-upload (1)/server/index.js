@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
-import { RoomManager } from './game.js';
+import { RoomManager, MAX_PLAYERS } from './game.js';
 import { records } from './records.js';
 import { COURSES } from '../shared/courses.js';
 
@@ -57,7 +57,7 @@ app.get('/api/records', (_req, res) => {
 app.get('/api/room/:code', (req, res) => {
   const r = manager.get(req.params.code);
   if (!r) return res.status(404).json({ ok: false });
-  res.json({ ok: true, code: r.code, phase: r.phase, players: r.playersList().map((p) => p.name), settings: r.settings, full: r.players.size >= 8 });
+  res.json({ ok: true, code: r.code, phase: r.phase, players: r.playersList().map((p) => p.name), settings: r.settings, full: r.players.size >= MAX_PLAYERS, max: MAX_PLAYERS });
 });
 // invite links: /r/ABCDE
 app.get(['/r/:code', '/join/:code'], sendIndex);
@@ -125,6 +125,9 @@ io.on('connection', (socket) => {
     if (t && typeof t === 'object') return room.chatMsg(pid, t.text, !!t.team);
     return room.chatMsg(pid, t, !!team);
   }));
+  socket.on('draft:pick', wrap((target) => { const { room, pid } = ctx(); return room?.cup ? room.cup.draftPick(pid, target) : 'No draft'; }));
+  socket.on('draft:name', wrap((d) => { const { room, pid } = ctx(); return room?.cup ? room.cup.setTeamName(pid, d?.name, d?.confirm !== false) : 'No draft'; }));
+  socket.on('draft:captain', wrap((d) => { const { room, pid } = ctx(); return room?.cup ? room.cup.replaceCaptain(pid, d?.team, d?.pid) : 'No draft'; }));
   socket.on('cup:pick', wrap((choice) => { const { room, pid } = ctx(); return room ? room.pickShot(pid, choice) : 'No room'; }));
   socket.on('debug:tie', wrap(() => { // test-only hook (BB_FAST=1): force the Cup to finish level to exercise the playoff
     const { room } = ctx();

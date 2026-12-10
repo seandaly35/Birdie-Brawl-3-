@@ -11,7 +11,14 @@ const ROUND_END_MS = FAST ? 250 : 9_000;
 const CHOOSE_MS = FAST ? 400 : 15_000;
 const TURN_MS = FAST ? 1_500 : 45_000; // shot clock for whoever the team is waiting on
 const PLAYOFF_MAX = 6;
+// team draft
+const CAPTAINS_MS = FAST ? 200 : 6_500;   // captain announcement
+const PICK_MS = FAST ? 1_200 : 35_000;    // a captain's pick clock
+const GRACE_MS = FAST ? 3_000 : 45_000;   // extra time if the captain on the clock has dropped
+const NAME_MS = FAST ? 1_500 : 50_000;    // naming the teams
+const cleanName = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24);
 
+const require0 = (n) => crypto.randomInt(n);
 const shuffle = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const key = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const other = (s) => (s === 'R' ? 'B' : 'R');
@@ -38,13 +45,169 @@ export class Cup {
     this.winner = null;
     this.sub = 'reveal';
     this.forceTie = false;
+    this.names = { R: TEAMS.R.name, B: TEAMS.B.name };
+    this.draft = null;
+  }
+  tn(side) { return this.names?.[side] || TEAMS[side].name; }
+  dispose() { clearTimeout(this._pickTimer); clearTimeout(this._nameTimer); this.disposed = true; }
+
+  // ---------- captains & team draft ----------
+  // Two captains are drawn at random (crypto RNG, never the same person). Red picks first, then the
+  // captains alternate until everyone is on a team (teams end up equal, or one apart). Then each captain
+  // names their team and the Cup begins. The server checks every pick; only the captain on the clock
+  // can pick, only from players still available.
+  beginDraft() {
+    const room = this.room;
+    const ids = shuffle(room.connectedPlayers().map((p) => p.id));
+    const [cR, cB] = ids;
+    this.teams = { R: [cR], B: [cB] };
+    this.draft = { stage: 'captains', captains: { R: cR, B: cB }, pool: ids.slice(2), picks: [], turn: 'R', deadline: 0, graceUsed: false, names: { R: '', B: '' }, confirmed: { R: false, B: false }, startedAt: Date.now() };
+    for (const p of room.playersList()) { p.team = p.id === cR ? 'R' : p.id === cB ? 'B' : null; p.spectator = !ids.includes(p.id); p.ball = null; }
+    this.sub = 'draft';
+    room.phase = 'draft';
+    room.emit('cup:draft', { type: 'captains', draft: this.publicDraft(), ms: CAPTAINS_MS });
+    room.sysChat(`🎙️ Captains: ${TEAMS.R.emoji} ${room.players.get(cR)?.name} (Red) and ${TEAMS.B.emoji} ${room.players.get(cB)?.name} (Blue).${ids.length > 2 ? ' Red picks first!' : ''}`);
+    room.broadcastState();
+    room.later(() => this.afterCaptains(), CAPTAINS_MS);
+  }
+  afterCaptains() {
+    const d = this.draft; if (!d || d.stage !== 'captains' || this.disposed) return;
+    if (d.pool.length) { d.stage = 'drafting'; this.armPickClock(); this.room.emit('cup:draft', { type: 'turn', draft: this.publicDraft() }); }
+    else this.beginNaming(); // two golfers: one captain per team, no draft needed
+    this.room.broadcastState();
+  }
+  armPickClock(extra = 0) {
+    const d = this.draft;
+    clearTimeout(this._pickTimer);
+    d.deadline = Date.now() + PICK_MS + extra;
+    const n = d.picks.length;
+    this._pickTimer = setTimeout(() => this.pickTimeout(n), PICK_MS + extra + 30);
+  }
+  pickTimeout(n) {
+    const d = this.draft; if (!d || d.stage !== 'drafting' || d.picks.length !== n || this.disposed) return;
+    const cap = this.room.players.get(d.captains[d.turn]);
+    if (cap && !cap.connected && !d.graceUsed) { // give a dropped captain a chance to come back
+      d.graceUsed = true; this.armPickClock(GRACE_MS - PICK_MS);
+      this.room.sysChat(`⏳ ${cap.name} (captain) has dropped — waiting for them to reconnect. The host can pick for them or name a new captain.`);
+      this.room.emit('cup:draft', { type: 'turn', draft: this.publicDraft() }); this.room.broadcastState();
+      return;
+    }
+    this.doPick(d.pool[require0(d.pool.length)], { auto: true });
+  }
+  // a pick from a client: the captain on the clock (or the host, if that captain has dropped)
+  draftPick(pid, target) {
+    const d = this.draft, room = this.room;
+    if (!d || d.stage !== 'drafting') return 'The draft is not open.';
+    const capId = d.captains[d.turn], cap = room.players.get(capId);
+    const hostCovering = pid === room.hostId && pid !== capId && cap && !cap.connected;
+    if (pid !== capId && !hostCovering) return `It's ${cap?.name || 'the other captain'}'s pick.`;
+    target = String(target || '');
+    if (target === d.captains.R || target === d.captains.B) return 'Captains are already on a team.';
+    if (!d.pool.includes(target)) return 'That player is not available.';
+    this.doPick(target, { by: pid, host: hostCovering });
+    return null;
+  }
+  doPick(target, { auto = false, host = false, by = null } = {}) {
+    const d = this.draft, room = this.room, side = d.turn;
+    d.pool = d.pool.filter((x) => x !== target);
+    this.teams[side].push(target);
+    const p = room.players.get(target); if (p) { p.team = side; p.spectator = false; }
+    const pick = { n: d.picks.length + 1, team: side, pid: target, by: by || d.captains[side], auto, host, round: Math.floor(d.picks.length / 2) + 1 };
+    d.picks.push(pick);
+    d.turn = side === 'R' ? 'B' : 'R';
+    d.graceUsed = false;
+    room.sysChat(`📋 Pick #${pick.n}: ${TEAMS[side].emoji} ${this.tn(side)}${auto ? ' (auto-pick)' : ''} → ${p?.name || '?'}${host ? ' (picked by the host)' : ''}`);
+    if (!d.pool.length) { clearTimeout(this._pickTimer); room.emit('cup:draft', { type: 'pick', pick, draft: this.publicDraft() }); return this.beginNaming(); }
+    this.armPickClock();
+    room.emit('cup:draft', { type: 'pick', pick, draft: this.publicDraft() });
+    room.broadcastState();
+  }
+  beginNaming() {
+    const d = this.draft, room = this.room;
+    clearTimeout(this._pickTimer);
+    d.stage = 'naming'; d.deadline = Date.now() + NAME_MS;
+    room.emit('cup:draft', { type: 'naming', draft: this.publicDraft() });
+    room.broadcastState();
+    clearTimeout(this._nameTimer);
+    this._nameTimer = setTimeout(() => this.finishDraft(), NAME_MS + 30);
+  }
+  // a captain names (and confirms) their team
+  setTeamName(pid, name, confirm = true) {
+    const d = this.draft, room = this.room;
+    if (!d || d.stage !== 'naming') return 'Team names can only be set right after the draft.';
+    const side = d.captains.R === pid ? 'R' : d.captains.B === pid ? 'B' : null;
+    if (!side) return 'Only the captains name their teams.';
+    const nm = cleanName(name);
+    if (nm.length < 2) return 'Pick a name with at least 2 characters.';
+    const other = side === 'R' ? 'B' : 'R';
+    if ((d.names[other] || this.names[other]).toLowerCase() === nm.toLowerCase()) return 'The other team already has that name.';
+    d.names[side] = nm; this.names[side] = nm;
+    d.confirmed[side] = !!confirm;
+    room.emit('cup:draft', { type: 'name', side, draft: this.publicDraft() });
+    room.broadcastState();
+    if (d.confirmed.R && d.confirmed.B) this.finishDraft();
+    return null;
+  }
+  finishDraft() {
+    const d = this.draft; if (!d || d.stage === 'done' || this.disposed || this.room.cup !== this) return;
+    clearTimeout(this._pickTimer); clearTimeout(this._nameTimer);
+    d.stage = 'done';
+    this.room.sysChat(`🏁 ${TEAMS.R.emoji} ${this.tn('R')} (${this.teams.R.length}) vs ${TEAMS.B.emoji} ${this.tn('B')} (${this.teams.B.length})`);
+    this.start();
+  }
+  // host tools: replace a dropped captain with a teammate (or an undrafted player)
+  replaceCaptain(pid, side, newId) {
+    const d = this.draft, room = this.room;
+    if (!d || d.stage === 'done') return 'No draft in progress.';
+    if (pid !== room.hostId) return 'Only the host can replace a captain.';
+    if (side !== 'R' && side !== 'B') return 'Which team?';
+    const cur = room.players.get(d.captains[side]);
+    if (cur?.connected) return `${cur.name} is still here — only a captain who has dropped can be replaced.`;
+    newId = String(newId || '');
+    const np = room.players.get(newId);
+    if (!np || !np.connected) return 'Pick someone who is connected.';
+    if (this.teams[side === 'R' ? 'B' : 'R'].includes(newId)) return 'That player is on the other team.';
+    if (d.pool.includes(newId)) { d.pool = d.pool.filter((x) => x !== newId); this.teams[side].push(newId); np.team = side; np.spectator = false; }
+    if (!this.teams[side].includes(newId)) return 'That player is not available.';
+    d.captains[side] = newId;
+    room.sysChat(`🎙️ ${np.name} is now captain of ${this.tn(side)}.`);
+    if (d.stage === 'drafting' && !d.pool.length) return this.beginNaming();
+    if (d.stage === 'drafting' && d.turn === side) this.armPickClock();
+    room.emit('cup:draft', { type: 'captain', draft: this.publicDraft() });
+    room.broadcastState();
+    return null;
+  }
+  // a player leaves for good during the draft: keep it consistent
+  onLeave(pid) {
+    const d = this.draft, room = this.room; if (!d || d.stage === 'done') return;
+    d.pool = d.pool.filter((x) => x !== pid);
+    for (const side of ['R', 'B']) {
+      this.teams[side] = this.teams[side].filter((x) => x !== pid);
+      if (d.captains[side] === pid) {
+        const mate = this.teams[side].find((x) => room.players.get(x)?.connected) || this.teams[side][0];
+        let next = mate;
+        if (!next && d.pool.length) { next = d.pool[require0(d.pool.length)]; d.pool = d.pool.filter((x) => x !== next); this.teams[side].push(next); const np = room.players.get(next); if (np) { np.team = side; np.spectator = false; } }
+        if (!next) { room.sysChat('Not enough golfers left for the Cup — back to the lobby.'); this.dispose(); this.draft = null; room.cup = null; room.phase = 'lobby'; for (const p of room.playersList()) { p.team = null; p.spectator = false; } room.broadcastState(); return; }
+        d.captains[side] = next;
+        room.sysChat(`🎙️ ${room.players.get(next)?.name} takes over as captain of ${this.tn(side)}.`);
+      }
+    }
+    if (d.stage === 'drafting' && !d.pool.length) return this.beginNaming();
+    room.emit('cup:draft', { type: 'captain', draft: this.publicDraft() });
+    room.broadcastState();
+  }
+  publicDraft() {
+    const d = this.draft; if (!d) return null;
+    return { stage: d.stage, captains: d.captains, pool: d.pool, picks: d.picks, turn: d.turn, deadline: d.deadline, names: { R: this.tn('R'), B: this.tn('B') }, confirmed: d.confirmed, teams: this.teams, grace: d.graceUsed };
   }
 
   // ---------- setup ----------
   start() {
-    const ps = shuffle(this.room.connectedPlayers().map((p) => p.id));
-    const half = ps.length / 2;
-    this.teams = { R: ps.slice(0, half), B: ps.slice(half) };
+    if (!this.draft) { // no draft (tests / legacy): random, as even as possible
+      const ps = shuffle(this.room.connectedPlayers().map((p) => p.id));
+      const half = Math.ceil(ps.length / 2);
+      this.teams = { R: ps.slice(0, half), B: ps.slice(half) };
+    }
     for (const p of this.room.playersList()) {
       p.team = this.teams.R.includes(p.id) ? 'R' : this.teams.B.includes(p.id) ? 'B' : null;
       p.spectator = !p.team;
@@ -55,8 +218,8 @@ export class Cup {
     this.room.lastTeams = { R: [...this.teams.R], B: [...this.teams.B] };
     this.sub = 'reveal';
     this.room.phase = 'reveal';
-    this.room.emit('cup:teams', { teams: this.teams, revealMs: REVEAL_MS, name: CUP_NAME, formats: this.formats });
-    this.room.sysChat(`🏆 ${CUP_NAME}! ${this.teams.R.length} vs ${this.teams.B.length} — teams drawn at random.`);
+    this.room.emit('cup:teams', { teams: this.teams, revealMs: REVEAL_MS, name: CUP_NAME, formats: this.formats, names: this.names, captains: this.draft?.captains || null });
+    this.room.sysChat(`🏆 ${CUP_NAME}! ${this.tn('R')} (${this.teams.R.length}) vs ${this.tn('B')} (${this.teams.B.length}).`);
     this.room.broadcastState();
     this.room.later(() => this.nextRound(), REVEAL_MS);
   }
@@ -70,7 +233,7 @@ export class Cup {
     const course = this.courseFor(i);
     const fmt = CUP_FORMATS[format];
     let n = this.holesPerRound;
-    if (fmt.knockout) n = Math.max(3, Math.min(8, this.teams.R.length * 2));
+    if (fmt.knockout) n = Math.max(3, Math.min(8, Math.min(this.teams.R.length, this.teams.B.length) * 2));
     if (fmt.playoff) n = PLAYOFF_MAX;
     const holes = [];
     for (let k = 0; k < n; k++) {
@@ -84,7 +247,18 @@ export class Cup {
   // Pairings that avoid repeating partners / opponents
   makeMatches(format) {
     const fmt = CUP_FORMATS[format];
-    const R = this.teams.R, B = this.teams.B;
+    // Uneven teams (odd-sized lobbies): the bigger side rests the difference each round, so every
+    // format is played with equal numbers. Rests rotate (whoever has rested least sits next).
+    let R = this.teams.R, B = this.teams.B;
+    const resting = [];
+    if (R.length !== B.length) {
+      const bigSide = R.length > B.length ? 'R' : 'B', big = bigSide === 'R' ? R : B, extra = Math.abs(R.length - B.length);
+      const order = shuffle(big).sort((a, b) => this.restCount(a) - this.restCount(b));
+      const sit = order.slice(0, extra);
+      for (const pid of sit) { resting.push(pid); this.rests.set(pid, this.restCount(pid) + 1); }
+      if (bigSide === 'R') R = R.filter((x) => !sit.includes(x)); else B = B.filter((x) => !sit.includes(x));
+    }
+    this.resting = resting;
     const matches = [];
     const mk = (red, blue) => matches.push({ id: `m${matches.length + 1}`, format, red, blue, holes: [], up: 0, thru: 0, decided: false, result: null });
     if (fmt.type === 'team') mk([...R], [...B]);
@@ -123,6 +297,8 @@ export class Cup {
     return matches;
   }
   get solo() { return (this._solo ||= new Map()); }
+  get rests() { return (this._rests ||= new Map()); }
+  restCount(pid) { return this.rests.get(pid) || 0; }
   soloCount(pid) { return this.solo.get(pid) || 0; }
 
   // ---------- rounds ----------
@@ -142,6 +318,8 @@ export class Cup {
     this.round = this.rounds[this.roundIdx];
     this.round.status = 'live';
     this.round.matches = this.makeMatches(this.round.format);
+    this.round.resting = this.resting || [];
+    if (this.round.resting.length) room.sysChat(`🪑 Resting this round (teams are uneven): ${this.round.resting.map((id) => room.players.get(id)?.name || '?').join(', ')}`);
     this.round.holeIdx = -1;
     const trail = this.points.R < this.points.B ? 'R' : this.points.B < this.points.R ? 'B' : null;
     const gifts = []; // (no power-ups any more — the Cup is decided on skill alone)
@@ -342,6 +520,8 @@ export class Cup {
     if (p.ball.unitId) { const u = this.units.get(p.ball.unitId); if (u) this.maybeChoose(u); }
   }
   onReconnect(p) {
+    const d = this.draft;
+    if (d && d.stage === 'drafting' && d.captains[d.turn] === p.id && d.graceUsed) { d.graceUsed = false; this.armPickClock(); this.room.emit('cup:draft', { type: 'turn', draft: this.publicDraft() }); }
     if (this.sub !== 'playing' || !p.ball?.shared) return;
     const b = p.ball;
     if (!this.room.players.get(b.turn)?.connected) { b.turn = p.id; this.room.emit('cup:turn', { ballId: b.id, turn: p.id }); }
@@ -465,9 +645,9 @@ export class Cup {
       rounds: this.rounds.map((r) => this.publicRound(r)), players, mvp, awards, playoff: this.playoff,
       standings: ranked.map((p, i) => ({ pid: p.id, name: p.name, rank: i + 1, points: p.points, team: p.team, total: 0, toPar: 0, best: 0 })),
     };
-    room.history.unshift({ at: res.at, settings: room.settings, winner: this.winner === 'H' ? 'Shared' : TEAMS[this.winner].name, standings: res.standings });
+    room.history.unshift({ at: res.at, settings: room.settings, winner: this.winner === 'H' ? 'Shared' : this.tn(this.winner), standings: res.standings });
     room.emit('game:end', res);
-    room.sysChat(this.winner === 'H' ? `🤝 ${CUP_NAME} is shared, ${this.points.R}–${this.points.B}!` : `🏆 ${TEAMS[this.winner].name} wins ${CUP_NAME} ${Math.max(this.points.R, this.points.B)}–${Math.min(this.points.R, this.points.B)}!`);
+    room.sysChat(this.winner === 'H' ? `🤝 ${CUP_NAME} is shared, ${this.points.R}–${this.points.B}!` : `🏆 ${this.tn(this.winner)} wins ${CUP_NAME} ${Math.max(this.points.R, this.points.B)}–${Math.min(this.points.R, this.points.B)}!`);
     room.broadcastState();
   }
 
@@ -476,11 +656,11 @@ export class Cup {
     return { id: m.id, format: m.format, red: m.red, blue: m.blue, up: m.up, thru: m.thru, decided: m.decided, result: m.result, status: m.status || matchStatus(m, this.round?.holes.length || 0), holes: m.holes, alive: m.alive };
   }
   publicRound(r) {
-    return { idx: r.idx, format: r.format, course: r.course, holeCount: r.holes.length, pars: r.holes.map((h) => h.par), status: r.status, result: r.result, holeIdx: r.holeIdx ?? -1, matches: r.matches.map((m) => this.publicMatch(m)) };
+    return { idx: r.idx, format: r.format, course: r.course, holeCount: r.holes.length, pars: r.holes.map((h) => h.par), status: r.status, result: r.result, holeIdx: r.holeIdx ?? -1, matches: r.matches.map((m) => this.publicMatch(m)), resting: r.resting || [] };
   }
   publicState() {
     return {
-      name: CUP_NAME, teams: this.teams, points: this.points, sub: this.sub, roundIdx: this.roundIdx, playoff: this.playoff, winner: this.winner,
+      name: CUP_NAME, teams: this.teams, names: this.names, draft: this.publicDraft(), captains: this.draft?.captains || null, points: this.points, sub: this.sub, roundIdx: this.roundIdx, playoff: this.playoff, winner: this.winner,
       rounds: this.rounds.map((r) => ({ idx: r.idx, format: r.format, course: r.course, status: r.status, result: r.result, holeCount: r.holes.length })),
       round: this.round ? this.publicRound(this.round) : null,
       units: [...this.units.values()].map((u) => ({ id: u.id, members: u.members, strokes: u.strokes, choosing: u.choosing, options: u.choosing ? u.options : null, deadline: u.choosing ? u.chooseDeadline : null, done: u.done })),
