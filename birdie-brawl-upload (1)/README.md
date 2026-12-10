@@ -2,6 +2,17 @@
 
 Real-time multiplayer golf for you and your friends. Create a private room, drop the link in your group chat, and everyone plays together from their own phone or computer. No app, no account.
 
+## Shot physics & difficulty
+
+- **Swing meter tiers:** PERFECT (about ±15 ms on an iron) → GREAT → GOOD → EARLY/LATE → POOR. Long clubs have tighter windows than wedges and putts. PERFECT power plus a PURE direction tap counts as a **PERFECT PERFECT**.
+- **Overswing:** stopping past the ideal point never adds distance. It costs accuracy, contact and spin, and hooks or slices the ball. Severe overswings also lose distance. The meter shows "OVERSWING!", "LOST ACCURACY" and "POOR CONTACT".
+- **Lies:** each lie changes distance, launch, spin, spray and rollout. The lies are tee, fairway, light rough (first cut), heavy rough, deep rough, greenside bunker, fairway bunker, pot bunker and plugged ball. Uphill, downhill, sidehill and tight lies also count. The panel above the clubs shows your lie.
+- **Terrain:** fairways and rough have smooth, deterministic undulation (side slopes, crowns, hollows, raised or dished green complexes) that the ball reacts to. Greens keep their own contours, and tees are flat.
+- **Wind:** wind acts as air drag relative to the ball. A headwind costs more than a tailwind gives, the crosswind push grows with ball speed and hang time, and gusts change during the flight. The aim guide shows the still-air landing, so you allow for the wind yourself.
+- **Putting:** a ball drops only if it is slow enough for how centred it is. Firm putts lip out and run past, and soft ones stop short.
+- **Natural variation:** the server adds a small, seeded variation to each shot, larger from bad lies and bad strikes. Every player sees the same server-computed shot.
+- `test/difficulty.test.js` checks all of this. It also plays simulated golfers through full rounds, before and after the update, as a balance check.
+
 ## What's in the box
 
 - **Real multiplayer.** A Node.js + Socket.IO server owns every room. Ball physics and scorekeeping run on the server, so nobody can cheat, and every device sees the same shot.

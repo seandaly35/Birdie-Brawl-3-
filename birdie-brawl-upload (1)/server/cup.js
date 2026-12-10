@@ -244,7 +244,7 @@ export class Cup {
         b.pending = false;
       } else {
         b.done = false; b.dnf = false; b.pending = true;
-        b.shot = { result: out.result, pos: out.pos, strokes: b.strokes, lie: out.lie };
+        b.shot = { result: out.result, pos: out.pos, strokes: b.strokes, lie: out.lie, plugged: !!out.plugged };
         this.maybeChoose(u);
         // don't let one slow teammate stall the scramble
         const stroke = u.strokes;
@@ -290,8 +290,8 @@ export class Cup {
         const s = q.ball.shot;
         const dist = Math.hypot(h.pin.x - s.pos.x, h.pin.y - s.pos.y);
         const hazard = s.result === 'water' || s.result === 'oob';
-        const pen = { sand: 10, rough: 4, waste: 4, beach: 6 }[s.lie] || 0;
-        return { pid: q.id, x: s.pos.x, y: s.pos.y, lie: s.lie, dist: Math.round(dist * 10) / 10, hazard, strokes: s.strokes, score: (hazard ? 1000 : 0) + dist + pen };
+        const pen = ({ sand: 10, rough: 4, waste: 4, beach: 6, deep: 8, pot: 14 }[s.lie] || 0) + (s.plugged ? 8 : 0);
+        return { pid: q.id, x: s.pos.x, y: s.pos.y, lie: s.lie, plugged: !!s.plugged, dist: Math.round(dist * 10) / 10, hazard, strokes: s.strokes, score: (hazard ? 1000 : 0) + dist + pen };
       });
       if (!opts.length) return;
       opts.sort((a, b) => a.score - b.score);
@@ -325,7 +325,7 @@ export class Cup {
     for (const pid of u.members) {
       const q = room.players.get(pid);
       if (!q?.ball) continue;
-      Object.assign(q.ball, { x: o.x, y: o.y, strokes: u.strokes, pending: false, shot: null, lie: surfaceAt(h, o.x, o.y), done: capped, dnf: capped });
+      Object.assign(q.ball, { x: o.x, y: o.y, strokes: u.strokes, pending: false, shot: null, lie: surfaceAt(h, o.x, o.y), plugged: !!o.plugged, done: capped, dnf: capped });
     }
     if (capped) { u.done = true; u.dnf = true; }
     room.emit('cup:picked', { unitId: u.id, members: u.members, pid: o.pid, by: by || null, auto, pos: { x: o.x, y: o.y }, strokes: u.strokes, done: capped });

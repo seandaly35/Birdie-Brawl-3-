@@ -1,5 +1,5 @@
 // Birdie Brawl — canvas renderer for courses, balls, effects and aim guides.
-import { moverState, BALL_R, GRAVITY, mulberry32, SURF, windAt } from '/shared/physics.js';
+import { moverState, BALL_R, GRAVITY, mulberry32, SURF, windAt, terrainGrad, surfaceAt } from '/shared/physics.js';
 import { shade } from './avatar.js';
 import { SCENIC_PALETTES, EXTRA_SURF_COLORS, drawSceneTree, drawLandmark, drawBackdrop, GreenReader, Sky } from './scenery.js';
 import { Crowd } from './crowd.js';
@@ -36,6 +36,28 @@ function initPatterns() {
   makePattern('roof', 64, (g, s) => { g.strokeStyle = 'rgba(0,0,0,0.10)'; g.lineWidth = 1; for (let i = 0; i <= s; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, s); g.moveTo(0, i); g.lineTo(s, i); g.stroke(); } for (let i = 0; i < 40; i++) { g.fillStyle = 'rgba(0,0,0,0.06)'; g.fillRect(r() * s, r() * s, 2, 2); } });
   makePattern('carpet', 32, (g, s) => { for (let i = 0; i < 60; i++) { g.fillStyle = r() < 0.5 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)'; g.fillRect(r() * s, r() * s, 1, 1); } });
   makePattern('planks', 32, (g, s) => { g.strokeStyle = 'rgba(60,30,10,0.45)'; g.lineWidth = 1.5; for (let y = 0; y < s; y += 8) { g.beginPath(); g.moveTo(0, y); g.lineTo(s, y); g.stroke(); } });
+}
+
+// Bake a low-resolution hill-shade image of a hole's terrain (a few yards per pixel; smoothed when drawn)
+const NO_SHADE = new Set(['water', 'oob', 'void', 'redrock', 'roof']);
+function bakeHillShade(h) {
+  const step = 3, x0 = -30, y0 = -30, W = Math.ceil((h.w + 60) / step), H = Math.ceil((h.h + 60) / step);
+  if (W * H > 600000 || typeof document === 'undefined') return null;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'), img = g.createImageData(W, H), d = img.data;
+  const lx = -0.6, ly = -0.8; let any = false;
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const x = x0 + (i + 0.5) * step, y = y0 + (j + 0.5) * step, tg = terrainGrad(h, x, y);
+    if (!tg.gx && !tg.gy) continue;
+    if (NO_SHADE.has(surfaceAt(h, x, y))) continue;
+    const b = -(tg.gx * lx + tg.gy * ly); // > 0: the slope faces the light
+    const a = Math.min(0.2, Math.abs(b) * 0.09);
+    const k = (j * W + i) * 4, v = b > 0 ? 255 : 0;
+    d[k] = v; d[k + 1] = v; d[k + 2] = b > 0 ? 235 : 20; d[k + 3] = Math.round(a * 255); any = true;
+  }
+  if (!any) return null;
+  g.putImageData(img, 0, 0);
+  return { c, x0, y0, w: W * step, h: H * step };
 }
 
 export class Renderer {
@@ -412,6 +434,11 @@ export class Renderer {
         for (const dx of [-6, 6]) { ctx.beginPath(); ctx.arc(s.x + s.w / 2 + dx, s.y + 4, 0.8, 0, TAU); ctx.fill(); }
       }
       if (s.tee && s.mini) { ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fillRect(s.x, s.y, s.w, s.h); ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 0.15; ctx.strokeRect(s.x, s.y, s.w, s.h); }
+    }
+    // the lie of the land: soft hill-shading of the fairway & rough undulation (lit from the upper left)
+    if (!h.mini) {
+      if (this.shadeFor !== h) { this.shadeFor = h; this.hillShade = bakeHillShade(h); }
+      if (this.hillShade) { ctx.save(); ctx.imageSmoothingEnabled = true; ctx.drawImage(this.hillShade.c, this.hillShade.x0, this.hillShade.y0, this.hillShade.w, this.hillShade.h); ctx.restore(); }
     }
   }
 

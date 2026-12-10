@@ -73,7 +73,9 @@ export function smartShot(hole, pos, t0 = 0, isTee = false) {
   const span = hole.mini ? Math.PI : 0.9, n = hole.mini ? 36 : 13;
   for (let i = 0; i < n; i++) angles.push(toPin - span + (2 * span * i) / (n - 1));
   let best = null;
-  for (const club of clubs) for (const a of angles) for (const p of [0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95, 1]) {
+  const fine = []; for (let k = -10; k <= 10; k++) fine.push(toPin + k * 0.03);
+  const P_FULL = [0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95, 1], P_PUTT = [0.008, 0.015, 0.025, 0.04, 0.06, 0.09, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1];
+  for (const club of clubs) for (const a of club === 'putter' && !hole.mini ? [...angles, ...fine] : angles) for (const p of club === 'putter' && !hole.mini ? P_PUTT : P_FULL) {
     const r = simulateShot(hole, pos, { club, angle: a, power: p }, { t0, noError: true, isTee });
     let score;
     if (r.result === 'holed') score = -1000;

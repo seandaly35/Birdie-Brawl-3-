@@ -578,3 +578,29 @@ input:focus { border-color: var(--yellow); }
 .course.real .c-stats { font-weight: 800; color: #9fe8ff; }
 .course.real .c-sig { opacity: .9; font-style: italic; }
 .course .c-real { position: absolute; top: 6px; left: 6px; background: #1b4d2e; color: #ffd32a; font-size: 9.5px; font-weight: 900; padding: 2px 7px; border-radius: 8px; letter-spacing: 1px; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+
+/* =================== TIERED POWER METER (perfect / great / good / early-late / poor) =================== */
+.sw-z.miss { background: rgba(255,170,60,.28); }
+.sw-z.good { background: rgba(255,211,42,.45); }
+.sw-z.great { background: linear-gradient(180deg, rgba(126,240,168,.75), rgba(46,213,115,.6)); }
+.sw-z.perf { background: linear-gradient(180deg, #fff6b0, #ffd32a); box-shadow: 0 0 14px rgba(255,211,42,.95); }
+.sw-z.over { background: repeating-linear-gradient(135deg, rgba(255,71,87,.38) 0 8px, rgba(200,30,50,.22) 8px 16px); }
+.sw-ideal { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 6px #fff; opacity: .85; transition: left .15s; pointer-events: none; }
+.sw-overshoot { position: absolute; top: 30%; bottom: 30%; border-radius: 4px; pointer-events: none; z-index: 1; }
+.sw-overshoot.late { background: rgba(255,40,60,.95); box-shadow: 0 0 10px rgba(255,40,60,.9); }
+.sw-overshoot.early { background: rgba(80,170,255,.95); box-shadow: 0 0 10px rgba(80,170,255,.9); }
+.sw-overshoot.ok { background: #ffd32a; }
+.sw-legend .lgr::before { background: #2ed573; } .sw-legend .lp::before { background: #ffd32a; box-shadow: 0 0 6px #ffd32a; } .sw-legend .lg::before { background: rgba(255,211,42,.45); }
+.sw-fb { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; min-height: 0; }
+.sw-fb .fb { font-size: 12px; font-weight: 900; letter-spacing: .6px; padding: 2px 9px; border-radius: 8px; animation: fbIn .25s ease-out; }
+.sw-fb .fb.ro { background: rgba(255,71,87,.22); color: #ff8a94; box-shadow: inset 0 0 0 1px rgba(255,71,87,.6); }
+.sw-fb .fb.rc { background: rgba(80,170,255,.2); color: #9fd3ff; box-shadow: inset 0 0 0 1px rgba(80,170,255,.55); }
+@keyframes fbIn { from { transform: scale(1.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.swing.over-shake { animation: overShake .45s ease-in-out; box-shadow: 0 0 0 3px rgba(255,71,87,.9), 0 0 34px rgba(255,71,87,.55); }
+@keyframes overShake { 0%,100% { transform: translateX(-50%); } 20% { transform: translateX(calc(-50% - 7px)); } 40% { transform: translateX(calc(-50% + 6px)); } 60% { transform: translateX(calc(-50% - 4px)); } 80% { transform: translateX(calc(-50% + 2px)); } }
+.sd-z.center { background: linear-gradient(180deg, rgba(95,245,154,.7), rgba(31,191,99,.6)); box-shadow: none; }
+.sd-z.pure { background: linear-gradient(180deg, #fff6b0, #ffd32a); box-shadow: 0 0 12px rgba(255,211,42,.95); z-index: 1; }
+/* lie & wind read-out above the clubs */
+.shotinfo .lie { font-weight: 800; }
+.shotinfo .lie.bad { color: #ffb4ba; } .shotinfo .lie.mid { color: #ffe08a; } .shotinfo .lie.ok { color: #b9f5cf; }
+.shotinfo .lie-note { color: #ffe08a; font-weight: 700; }

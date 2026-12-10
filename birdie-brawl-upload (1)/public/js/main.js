@@ -3,7 +3,7 @@ import { Renderer, flightArc, hexA } from './render.js';
 import { drawAvatar, avatarCanvas, COLORS, HATS, FACES } from './avatar.js';
 import { sfx, crowd, unlockAudio, isMuted, setMuted, crowdMuted, setCrowdMuted } from './audio.js';
 import { SwingMeter } from './swing.js';
-import { CLUBS, CLUB_ORDER, surfaceAt, SURF, predictLanding, lieMultiplier, puttMax, puttPowerFor, windAt, windLevel, windPeak, slopeAt, greenWords } from '/shared/physics.js';
+import { CLUBS, CLUB_ORDER, surfaceAt, SURF, predictLanding, lieMultiplier, lieInfo, lieEffect, SWING, puttMax, puttPowerFor, windAt, windLevel, windPeak, slopeAt, greenWords } from '/shared/physics.js';
 import { COURSES, MODES, FULL_COURSES, NEW_COURSES, REAL_COURSES, getHole } from '/shared/courses.js';
 import { CUP_FORMATS, CUP_PRESETS, CUP_NAME, TEAMS, presetFormats } from '/shared/cup.js';
 
@@ -386,7 +386,8 @@ async function openModal(kind) {
   if (kind === 'howto') {
     body.innerHTML = `<h2>How to play ⛳</h2>
       <p><b>Aim:</b> tap or drag on the course to pick the exact spot you want the ball to land (or, with the putter, stop). The dotted arc shows the flight, wind included. Only you can see your aim.</p>
-      <p><b>Swing (2 taps):</b> press <b>START SWING</b>. <b>① Direction:</b> a marker slides left ↔ right; tap when it's in the green <b>CENTER</b> to hit your line exactly. Tapping in LEFT/RIGHT bends the shot a little that way, FAR LEFT/RIGHT a lot. <b>② Power:</b> a needle then sweeps the power bar; tap in the green <b>PERFECT</b> zone to reach the spot you aimed at. <b>GOOD</b> is close, <b>CONTROLLED</b> (early) comes up short, <b>OVERSWING</b> (late) goes long with a hook or slice.</p>
+      <p><b>Swing (2 taps):</b> press <b>START SWING</b>. <b>① Direction:</b> a marker slides left ↔ right; tap when it's in the green <b>CENTER</b> to hit your line exactly. Tapping in LEFT/RIGHT bends the shot a little that way, FAR LEFT/RIGHT a lot. <b>② Power:</b> a needle then sweeps the power bar; stop it on the white line in the narrow gold <b>PERFECT</b> zone to reach the spot you aimed at. Around it are <b>GREAT</b> (green) and <b>GOOD</b> (yellow); further out is <b>EARLY / LATE</b> and then <b>POOR</b>. Stopping early comes up short. Stopping late is an <b>OVERSWING</b>: it never goes further, it costs accuracy and contact and hooks or slices (and loses distance when it's bad). Perfect power with a <b>PURE</b> direction tap is a <b>PERFECT PERFECT</b>. Long clubs have tighter windows than wedges.</p>
+      <p><b>Lies & conditions:</b> the aim guide shows where the ball lands in <b>still air</b>, so allow for the wind yourself. Light rough, heavy rough, deep rough, fairway and greenside bunkers, plugged lies and uphill/downhill/sidehill slopes all change distance, spin and accuracy; the panel above your clubs tells you what you're dealing with. Fairways roll and tilt, so the ball doesn't always stop where it lands.</p>
       <p><b>Clubs:</b> the ★ club is recommended for your distance. Driver goes farthest; wedges stop fast; the putter rolls along the ground.</p>
       <ul><li>🏖️ Bunkers & rough eat distance and accuracy</li><li>🌊 Water / out of bounds = +1 penalty, replay from your last spot</li><li>➰ Arrows on greens show the slope — the ball will break that way</li><li>🌬️ Wind is a big deal: it pushes the ball the whole time it's in the air (and a little as it rolls). Check the wind box (speed, LIGHT → EXTREME, gusts) and aim upwind. Gusts come and go, the same for everyone.</li><li>⛳ Greens: every green has its own speed (stimp), firmness and moisture — check the ⛳ box next to the wind. High, spinning wedges bite (and can spin back on soft greens); low, fast shots skip and release; downhill landings run out, uphill ones hold; side slopes kick the ball. No two landings are exactly alike.</li><li>🔍 Tap <b>🔍 GREEN</b> (or press Z) before your shot to zoom in and read the green: contour lines, shading, downhill arrows (white gentle · yellow medium · red steep), highs and lows. Pinch or scroll to zoom by hand; tap 🔍 again to go back. Only you see your view.</li><li>🚫 No power-ups or boosts — it's all skill, club choice, wind and reading the greens.</li><li>🏟️ Tournament galleries: the crowd applauds when you find the green, cheers close approaches and roars for long putts, chip-ins and aces. Everyone hears the same reaction. Turn the crowd noise off in the ☰ menu if you prefer.</li><li>🌀 Moving obstacles (mini-golf windmills &amp; tunnels, rooftop drones &amp; service carts) keep moving — time your shot!</li></ul>
       <p><b>Everyone plays at the same time</b> — you'll see your friends' balls fly in real time. The hole ends when everyone's holed out.</p>
@@ -487,10 +488,16 @@ function availableClubs() {
   if (S.hole.drive) return ['driver', 'wood'];
   return CLUB_ORDER;
 }
+// the lie under my ball for the current line (rough depth, bunker, plugged, slope…)
+function myLie() {
+  const b = myBall(); if (!b || !S.hole) return null;
+  return lieInfo(S.hole, { x: b.x, y: b.y }, S.aimAngle ?? -Math.PI / 2, { isTee: me()?.ball?.strokes === 0, plugged: !!me()?.ball?.plugged });
+}
 function clubReach(id, surf) {
   const c = CLUBS[id];
   if (id === 'putter') return puttMax(S.hole);
-  return c.carry * lieMultiplier(surf, id);
+  const L = myLie();
+  return c.carry * (L ? lieEffect(L, id).dist : lieMultiplier(surf, id));
 }
 function recommendClub() {
   const b = myBall(); if (!b || !S.hole) return;
@@ -640,20 +647,29 @@ function shotFeedback(a) {
   const s = SURF[surf];
   let msg = null, kind = 'info';
   if (a.meter) {
-    const t = { perfect: ['✨ PERFECT SWING!', 'good'], good: ['GREAT SHOT!', 'good'], controlled: ['Controlled — came up a bit short', 'info'], overswing: [`OVERSWING! ${a.errDeg < 0 ? 'Hooked left 🪝' : 'Sliced right 🍌'}`, 'bad'] }[a.meter.grade];
-    const dt = { center: 'on line', 'slight-left': 'a touch left', 'slight-right': 'a touch right', 'far-left': 'pulled left', 'far-right': 'pushed right' }[a.meter.dir];
-    if (t) toast(`${t[0]} · POWER ${a.meter.power}%${dt ? ` · ${dt}` : ''}`, t[1], 1800);
+    const fl = a.meter.flags || [], curve = a.meter.hook ? 'hooked left 🪝' : 'sliced right 🍌';
+    const t = a.meter.pp ? ['✨✨ PERFECT PERFECT!', 'good'] : {
+      perfect: ['✨ PERFECT!', 'good'], great: ['GREAT STRIKE', 'good'], good: [fl.includes('overswing') ? 'GOOD · slight overswing' : 'GOOD', 'info'],
+      early: ['EARLY — came up short', 'info'], late: [`OVERSWING! Lost accuracy — ${curve}`, 'bad'],
+      poor: [fl.includes('overswing') ? `OVERSWING! Poor contact — ${curve}` : 'POOR CONTACT — well short', 'bad'],
+      controlled: ['Controlled — came up a bit short', 'info'], overswing: [`OVERSWING! ${curve}`, 'bad'],
+    }[a.meter.grade];
+    const dt = { pure: 'pure line', center: 'on line', 'slight-left': 'a touch left', 'slight-right': 'a touch right', 'far-left': 'pulled left', 'far-right': 'pushed right' }[a.meter.dir];
+    if (t) toast(`${t[0]} · POWER ${a.meter.power}%${dt ? ` · ${dt}` : ''}`, t[1], 1900);
+    if (a.from && ['heavy', 'deep', 'plugged', 'pot', 'fwbunker'].includes(a.from.key) && a.pid === S.me?.id) setTimeout(() => toast(`From the ${a.from.name.toLowerCase()} — it cost you`, 'info', 1500), 900);
   }
   if (a.club !== 'putter' && a.power < 0.08) { msg = 'Whiff?! 😂'; kind = 'bad'; }
   else if (a.drive) { msg = `${a.drive} yd drive${a.drive > 290 ? '! 💥' : ''}`; kind = a.drive > 270 ? 'good' : 'info'; }
   if (a.events.some((e) => e.type === 'tree')) { msg = 'BONK! Timber! 🌳'; kind = 'bad'; }
   else if (a.events.some((e) => e.type === 'mover' && (e.kind === 'drone'))) { msg = 'You hit a ' + (a.events.find((e) => e.type === 'mover').kind) + '! 🛸'; kind = 'bad'; }
   else if (a.events.some((e) => e.type === 'lip')) { msg = 'Lipped out! 😩'; kind = 'bad'; }
+  else if (a.plugged) { msg = (msg ? msg + ' · ' : '') + 'Plugged! Fried egg in the bunker 🍳'; kind = 'bad'; }
   else if (surf === 'sand') { msg = (msg ? msg + ' · ' : '') + 'Bunkered 🏖️'; kind = 'bad'; }
   else if (s?.green && a.club !== 'putter') { const d = Math.hypot(S.hole.pin.x - a.pos.x, S.hole.pin.y - a.pos.y); msg = d < 3 ? `Stuck it! ${Math.round(d * 3)} ft 🎯` : 'On the green! ⛳'; kind = 'good'; }
   else if (!msg && !a.meter && a.club !== 'putter' && Math.abs(a.errDeg) < 0.25 && a.power > 0.6) { msg = 'Pure strike! ✨'; kind = 'good'; }
   else if (!msg && !a.meter && Math.abs(a.errDeg) > 2.2) { msg = a.errDeg > 0 ? 'Sliced it… 🍌' : 'Hooked it… 🪝'; kind = 'bad'; }
   else if (!msg && surf === 'rough') msg = 'In the rough 🌾';
+  else if (!msg && surf === 'deep') { msg = 'Buried in deep rough 😬'; kind = 'bad'; }
   if (msg) toast(msg, kind);
 }
 function fireEvent(ball, a, e) {
@@ -845,16 +861,17 @@ function resetAim() {
   S.aimDist = S.hole.drive ? 1e4 : Math.hypot(S.hole.pin.x - b.x, S.hole.pin.y - b.y);
   S.aimFor = aimKey();
 }
-// distance a 100 % swing would travel along the current aim (wind & lie included)
+// distance a 100 % swing would carry along the current aim — lie & slope included, in STILL AIR:
+// judging the wind is the golfer's job (the HUD shows its speed, direction and gusts)
 function fullDist() {
   const b = myBall(); if (!b || !S.hole) return 1;
-  const L = predictLanding(S.hole, { x: b.x, y: b.y }, S.club, S.aimAngle ?? 0, 1, { t0: holeNow(), isTee: me()?.ball?.strokes === 0, powerMult: 1 });
+  const L = predictLanding(S.hole, { x: b.x, y: b.y }, S.club, S.aimAngle ?? 0, 1, { t0: holeNow(), isTee: me()?.ball?.strokes === 0, plugged: !!me()?.ball?.plugged, powerMult: 1, calm: true });
   return Math.max(1, Math.hypot(L.x - b.x, L.y - b.y));
 }
 // power needed to reach the spot you aimed at → where the PERFECT zone sits on the meter
 function targetPower() {
   const b = myBall();
-  if (b && S.club === 'putter' && S.aimDist !== undefined) return Math.max(0.03, Math.min(1, puttPowerFor(S.hole, { x: b.x, y: b.y }, S.aimAngle ?? 0, Math.min(S.aimDist, fullDist()))));
+  if (b && S.club === 'putter' && S.aimDist !== undefined) return Math.max(0.01, Math.min(1, puttPowerFor(S.hole, { x: b.x, y: b.y }, S.aimAngle ?? 0, Math.min(S.aimDist, fullDist()))));
   return Math.max(0.05, Math.min(1, (S.aimDist ?? 1e4) / fullDist()));
 }
 function aimAt(e) {
@@ -865,6 +882,7 @@ function aimAt(e) {
   S.aimAngle = Math.atan2(dy, dx);
   S.aimDist = Math.hypot(dx, dy);
   S.aimFor = aimKey();
+  renderShotInfo(); renderClubs();
   frameCameraSoon();
 }
 let frameT = null;
@@ -960,7 +978,7 @@ function updateSwing() {
     swing.hide(); setPreparing(false); measureHud();
   }
 }
-function selectClub(id) { if (swing.busy) return; S.club = id; S.clubManual = id !== S.recClub; sfx.click(); renderClubs(); swing.updateClub(id); frameCamera(); }
+function selectClub(id) { if (swing.busy) return; S.club = id; S.clubManual = id !== S.recClub; sfx.click(); renderClubs(); renderShotInfo(); swing.updateClub(id); frameCamera(); }
 
 // =====================================================================
 // HUD
@@ -1042,9 +1060,28 @@ function renderShotInfo() {
   const mode = S.room.settings.mode;
   const items = [];
   if (!S.hole.drive && mode !== 'ctp') items.push(`Stroke ${p.ball.strokes + 1}`);
-  items.push(`🏌️ ${SURF[surf]?.name || surf}`);
   if (!S.hole.drive) items.push(d < 30 && SURF[surf]?.green ? `📍 ${Math.round(d * 3)} ft` : `📍 ${d} yd`);
   for (const t of items) wrap.appendChild(el('span', '', t));
+  // the lie: what the ball is sitting in and what that does to this club
+  const L = myLie();
+  if (L && !S.hole.mini) {
+    const fx = lieEffect(L, S.club), pctL = Math.round((1 - fx.dist) * 100);
+    const bad = ['heavy', 'deep', 'plugged', 'pot', 'sand', 'fwbunker'].includes(L.key), mid = L.key === 'light' || pctL > 0;
+    const lie = el('span', `lie ${bad ? 'bad' : mid ? 'mid' : 'ok'}`, `🏌️ ${L.name}${S.club !== 'putter' && pctL > 1 ? ` · −${pctL}% with ${CLUBS[S.club].short}` : ''}`);
+    lie.title = 'Lie: rough depth, bunker type, plugged balls and the slope under your feet all change distance, spin and accuracy';
+    wrap.appendChild(lie);
+    if (S.club !== 'putter' && L.notes.length) wrap.appendChild(el('span', 'lie-note', `⛰️ ${L.notes.join(' · ')}${L.side > 0.22 ? ' → pushes right' : L.side < -0.22 ? ' → pulls left' : ''}`));
+  }
+  // wind relative to this shot (no yardage: judging it is part of the game)
+  if (!S.hole.mini && S.club !== 'putter' && S.aimAngle !== undefined) {
+    const w = windAt(S.hole, holeNow());
+    if (w.mph >= 3) {
+      const ux = Math.cos(S.aimAngle), uy = Math.sin(S.aimAngle), along = (w.x * ux + w.y * uy) / w.mph, cross = (w.x * -uy + w.y * ux) / w.mph;
+      const ad = along > 0.45 ? 'helping' : along < -0.45 ? 'into you' : '';
+      const cd = cross > 0.45 ? 'pushing right' : cross < -0.45 ? 'pushing left' : '';
+      wrap.appendChild(el('span', '', `🌬️ ${Math.round(w.mph)} mph ${[ad, cd].filter(Boolean).join(', ') || 'across'}`));
+    }
+  }
 }
 function scoreText(p, mode) {
   if (mode === 'classic' || mode === 'mini') {
@@ -1343,12 +1380,12 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 function aimGuide(b, clubId, angle, power, color, isTee) {
-  const opts = { t0: holeNow(), isTee, powerMult: 1 };
+  const opts = { t0: holeNow(), isTee, powerMult: 1, calm: true, plugged: !!me()?.ball?.plugged };
   const L = predictLanding(S.hole, { x: b.x, y: b.y }, clubId, angle, power, opts);
   if (L.putt) return { putt: true, from: { x: b.x, y: b.y }, land: { x: L.x, y: L.y }, color };
-  const c = CLUBS[clubId];
-  const surf = surfaceAt(S.hole, b.x, b.y);
-  const errDeg = (c.err * power * power + (SURF[surf]?.err || 0)) * 0.6;
+  // the landing circle shows how much a good strike from this lie can stray
+  const fx = lieEffect(L.lie, clubId);
+  const errDeg = fx.disp * (SWING.ANGLE[clubId] ?? 1) * 0.6 + 0.6 * (SWING.ANGLE[clubId] ?? 1) * fx.pen;
   const dist = Math.hypot(L.x - b.x, L.y - b.y);
   return { arc: flightArc({ x: b.x, y: b.y }, L), land: { x: L.x, y: L.y }, color, spread: Math.max(1, dist * Math.tan((errDeg * Math.PI) / 180) * 1.3), angle };
 }

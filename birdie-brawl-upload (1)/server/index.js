@@ -136,6 +136,11 @@ io.on('connection', (socket) => {
     if (process.env.BB_FAST !== '1' || !room?.hole) return 'Not available';
     room.hole.wind = { x: Number(w?.x) || 0, y: Number(w?.y) || 0 }; room.hole.gust = w?.gust || null;
   }));
+  socket.on('debug:exact', wrap(() => { // test-only hook (BB_FAST=1): no natural shot variation, so strikes can be compared exactly
+    const { room } = ctx();
+    if (process.env.BB_FAST !== '1' || !room) return 'Not available';
+    room.exact = true;
+  }));
   socket.on('emote', wrap((e) => { const { room, pid } = ctx(); if (room) room.emote(pid, e); }));
   // PRIVATE AIMING: aim direction, power, club and meters never leave the shooter's device.
   // Others only learn that someone is "lining up" — no data about the shot.

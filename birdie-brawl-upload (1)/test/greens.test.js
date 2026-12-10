@@ -129,9 +129,9 @@ await test('COURSES: every hole of the six new courses can be played to the cup'
   const best = (h, b, first) => {
     const targets = [h.pin, ...(h.center || []).map(([x, y]) => ({ x, y }))];
     const surf = surfaceAt(h, b.x, b.y); let bestR = null;
-    for (const club of SURF[surf]?.green ? ['putter'] : ['driver', 'wood', 'iron', 'wedge', 'chip', 'putter']) for (const tg of targets) for (const pw of [1, 0.8, 0.6, 0.4, 0.25]) {
-      if (Math.hypot(tg.x - b.x, tg.y - b.y) < 3) continue;
-      const r = simulateShot(h, b, { club, angle: Math.atan2(tg.y - b.y, tg.x - b.x), power: pw }, { rng: mulberry32(7), isTee: first, noError: true });
+    for (const club of SURF[surf]?.green ? ['putter'] : ['driver', 'wood', 'iron', 'wedge', 'chip', 'putter']) for (const tg of targets) for (const off of club === 'putter' ? [0, -0.12, 0.12, -0.3, 0.3] : [0]) for (const pw of club === 'putter' ? [1, 0.6, 0.4, 0.25, 0.16, 0.1, 0.06, 0.035, 0.02, 0.012, 0.007] : [1, 0.8, 0.6, 0.4, 0.25]) {
+      if (tg !== h.pin && Math.hypot(tg.x - b.x, tg.y - b.y) < 3) continue;
+      const r = simulateShot(h, b, { club, angle: Math.atan2(tg.y - b.y, tg.x - b.x) + off, power: pw }, { rng: mulberry32(7), isTee: first, noError: true });
       if (r.result === 'water' || r.result === 'oob') continue;
       const d = r.result === 'holed' ? 0 : Math.hypot(h.pin.x - r.end.x, h.pin.y - r.end.y);
       if (!bestR || d < bestR.d) bestR = { d, r };
@@ -167,7 +167,7 @@ await test('COURSES: new courses can be picked in a multiplayer lobby; everyone 
 await test('SYNC: approach shots onto a contoured green look identical to every player', async () => {
   const [a, b, c] = await room(3, { mode: 'ctp', course: 'canyon', holes: 3 });
   await call(a, 'debug:wind', { x: 0, y: 0 });
-  const h = lastHole(a).hole, ang = Math.atan2(h.pin.y - h.tee.y, h.pin.x - h.tee.x), d = Math.hypot(h.pin.y - h.tee.y, h.pin.x - h.tee.x);
+  const h = { ...lastHole(a).hole, wind: { x: 0, y: 0 }, gust: null }, ang = Math.atan2(h.pin.y - h.tee.y, h.pin.x - h.tee.x), d = Math.hypot(h.pin.y - h.tee.y, h.pin.x - h.tee.x);
   void d;
   let club = 'iron', pos = 0.8; // find a stroke that lands on the green (same physics as the server)
   search: for (const c of ['wedge', 'iron', 'wood']) for (let p = 0.3; p <= 1; p += 0.01) { const r = simulateShot(h, h.tee, { club: c, angle: ang, power: p }, { noError: true, isTee: true, rng: mulberry32(1) }); if (r.landing && SURF[surfaceAt(h, r.landing.x, r.landing.y)]?.green && Math.hypot(r.landing.x - h.pin.x, r.landing.y - h.pin.y) < 6) { club = c; pos = Math.round(p * 1000) / 1000; break search; } }

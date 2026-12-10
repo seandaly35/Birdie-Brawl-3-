@@ -1,6 +1,6 @@
 // Birdie Brawl — authoritative room & match logic.
 import crypto from 'node:crypto';
-import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF, swingEffect, aimDirEffect, windLevel } from '../shared/physics.js';
+import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF, swingEffect, aimDirEffect, windLevel, lieInfo, lieEffect } from '../shared/physics.js';
 import { getHole, getCTPHole, getDriveHole, COURSES, MODES, FULL_COURSES, greenDecelFor } from '../shared/courses.js';
 import { records } from './records.js';
 import { Cup } from './cup.js';
@@ -90,7 +90,7 @@ export class Room {
       total: p.total, points: p.points, scores: p.scores, holeData: p.holeData, best: p.best,
       powerup: p.powerup, late: p.late, team: p.team || null, spectator: !!p.spectator,
       ball: p.ball ? {
-        id: p.ball.id || p.id, x: p.ball.x, y: p.ball.y, strokes: p.ball.strokes, done: p.ball.done, dnf: p.ball.dnf, busyUntil: p.ball.busyUntil, lie: p.ball.lie, magnet: p.ball.magnet,
+        id: p.ball.id || p.id, x: p.ball.x, y: p.ball.y, strokes: p.ball.strokes, done: p.ball.done, dnf: p.ball.dnf, busyUntil: p.ball.busyUntil, lie: p.ball.lie, plugged: !!p.ball.plugged, magnet: p.ball.magnet,
         shared: !!p.ball.shared, members: p.ball.members, turn: p.ball.turn, unitId: p.ball.unitId, pending: !!p.ball.pending, sitout: !!p.ball.sitout, out: !!p.ball.out, result: p.ball.result,
       } : null,
     };
@@ -368,7 +368,10 @@ export class Room {
     if (h.mini) club = 'putter';
     if (h.drive && club !== 'driver' && club !== 'wood') club = 'driver';
 
-    const opts = { t0: (t - this.holeStart) / 1000, rng: this.rng, isTee: p.ball.strokes === 0 };
+    const opts = { t0: (t - this.holeStart) / 1000, rng: this.rng, isTee: p.ball.strokes === 0, plugged: !!p.ball.plugged };
+    // read the lie (surface, rough depth, bunker type, plugged, slope under the ball) for this shot's line
+    const lie = lieInfo(h, { x: p.ball.x, y: p.ball.y }, angle, { isTee: opts.isTee, plugged: opts.plugged });
+    opts.lieInfo = lie;
     const used = null; // no power-ups or boosts: every shot is pure skill
 
     // One-tap swing meter: the shot is computed here from where the player stopped the needle (no dice rolls)
@@ -377,31 +380,33 @@ export class Room {
     if (data.swing && typeof data.swing === 'object') {
       const pos = Number(data.swing.pos), target = Number(data.swing.target), dir = Number(data.swing.dir) < 0 ? -1 : 1;
       if (!Number.isFinite(pos) || !Number.isFinite(target)) return 'Bad swing.';
-      const laser = opts.noError === true;
-      const m = swingEffect(club, pos, target, dir, p.ball.lie || surfaceAt(h, p.ball.x, p.ball.y), { laser });
+      const laser = false;
       // directional meter (left ↔ right) — tapped before the power meter
       const dRaw = Number(data.swing.aimDir);
       const ad = aimDirEffect(club, Number.isFinite(dRaw) ? dRaw : 0, { laser });
-      opts.noError = true; opts.angleDeg = m.angleDeg + ad.angleDeg; opts.curve = m.curve; opts.rollMult = m.rollMult;
-      opts.spinMult = { perfect: 1.1, good: 1, controlled: 1.05, overswing: 0.75 }[m.grade] || 1;
-      shotPower = Math.min(1, m.power); opts.distMult = m.power > 1 ? m.power : 1;
-      meter = { grade: m.grade, perfect: m.grade === 'perfect', power: Math.round(Math.min(1.15, Math.max(0, pos)) * 100), laser, dir: ad.grade, dirDeg: r1(ad.angleDeg) };
+      // power meter: timing tier → distance, accuracy, curve, contact; a hard lie magnifies mistakes
+      const m = swingEffect(club, pos, target, dir, lieEffect(lie, club), { laser, pure: ad.grade === 'pure' });
+      opts.angleDeg = m.angleDeg + ad.angleDeg; opts.curve = m.curve; opts.rollMult = m.rollMult;
+      opts.spinMult = m.spin; opts.scatter = this.exact ? 0 : m.scatter; // small natural variation, scaled by strike & lie
+      shotPower = Math.min(1, m.power);
+      meter = { grade: m.grade, pp: m.pp, perfect: m.grade === 'perfect', power: Math.round(Math.min(1.15, Math.max(0, pos)) * 100), laser, dir: ad.grade, dirDeg: r1(ad.angleDeg), flags: m.flags, off: m.off, hook: dir < 0 };
     }
     const start = { x: p.ball.x, y: p.ball.y };
-    p.prev = { x: p.ball.x, y: p.ball.y, strokes: p.ball.strokes, lie: p.ball.lie };
+    p.prev = { x: p.ball.x, y: p.ball.y, strokes: p.ball.strokes, lie: p.ball.lie, plugged: p.ball.plugged };
     const sim = simulateShot(h, start, { club, angle, power: shotPower }, opts);
     const b = p.ball;
     b.strokes++;
     let penalty = 0;
     if (sim.result === 'water' || sim.result === 'oob') { penalty = 1; b.strokes++; }
-    else { b.x = sim.end.x; b.y = sim.end.y; }
+    else { b.x = sim.end.x; b.y = sim.end.y; b.plugged = !!sim.plugged; }
     b.lie = surfaceAt(h, b.x, b.y);
     b.busyUntil = t + Math.round(sim.duration * 1000 * BUSY_SCALE) + (FAST ? 5 : 250);
 
     const out = {
       pid, club, power: r1(power * 100) / 100, angle, path: sim.path, events: sim.events, result: sim.result, penalty,
       strokes: b.strokes, pos: { x: b.x, y: b.y }, lie: b.lie, duration: sim.duration, at: t, used,
-      errDeg: sim.errDeg, landing: sim.landing, tee: opts.isTee, meter, wind: sim.wind,
+      errDeg: sim.errDeg, landing: sim.landing, tee: opts.isTee, meter, wind: sim.wind, plugged: !!b.plugged,
+      from: { key: lie.key, name: lie.name, notes: lie.notes },
     };
 
     const mode = this.settings.mode;

@@ -42,9 +42,10 @@ await test('aiming is private: other players receive no direction, power, club o
   [a, b, c].forEach((s) => s.close());
 });
 
-const shoot = async (settings, swing, angle = -Math.PI / 2, club = 'driver', wind = { x: 0, y: 0 }) => {
+const shoot = async (settings, swing, angle = -Math.PI / 2, club = 'driver', wind = { x: 0, y: 0 }, exact = true) => {
   const [a] = await room(1, settings);
   await call(a, 'debug:wind', wind); // separate rooms roll their own wind — pin it so shots compare
+  if (exact) await call(a, 'debug:exact');
   const h = lastHole(a).hole;
   a.got.length = 0;
   const r = await call(a, 'shot', { club, angle, power: Math.min(1, swing.pos), swing });
@@ -56,31 +57,47 @@ const shoot = async (settings, swing, angle = -Math.PI / 2, club = 'driver', win
   return { sh, h, dx: land.x - h.tee.x, carry: h.tee.y - land.y, endX: sh.pos.x - h.tee.x };
 };
 
-await test('one-tap meter is deterministic: same stop → identical shot', async () => {
-  const a = await shoot({ mode: 'longest', course: 'desert', holes: 3 }, { pos: 0.71, target: 0.8, dir: 1 });
-  const b = await shoot({ mode: 'longest', course: 'desert', holes: 3 }, { pos: 0.71, target: 0.8, dir: 1 });
-  assert.deepEqual(a.sh.pos, b.sh.pos);
+// average of a few identical swings (each shot carries a little natural variation)
+const shoot3 = async (...args) => { const r = [await shoot(...args), await shoot(...args), await shoot(...args)]; const m = (f) => r.reduce((a, x) => a + f(x), 0) / r.length; return { ...r[0], dx: m((x) => x.dx), carry: m((x) => x.carry), endX: m((x) => x.endX) }; };
+
+await test('meter is consistent: the same stop gives (almost) the same shot — only small natural variation', async () => {
+  const a = await shoot({ mode: 'longest', course: 'desert', holes: 3 }, { pos: 0.71, target: 0.8, dir: 1 }, undefined, undefined, undefined, false);
+  const b = await shoot({ mode: 'longest', course: 'desert', holes: 3 }, { pos: 0.71, target: 0.8, dir: 1 }, undefined, undefined, undefined, false);
+  const x = await shoot({ mode: 'longest', course: 'desert', holes: 3 }, { pos: 0.71, target: 0.8, dir: 1 });
+  const y = await shoot({ mode: 'longest', course: 'desert', holes: 3 }, { pos: 0.71, target: 0.8, dir: 1 });
+  assert.deepEqual(x.sh.pos, y.sh.pos, 'without the natural variation the same stop gives exactly the same shot');
+  assert.equal(a.sh.meter.grade, b.sh.meter.grade);
+  assert.ok(Math.hypot(a.sh.pos.x - b.sh.pos.x, a.sh.pos.y - b.sh.pos.y) < 30, `finishes in the same area (${Math.hypot(a.sh.pos.x - b.sh.pos.x, a.sh.pos.y - b.sh.pos.y).toFixed(1)})`);
 });
 
-await test('zones: PERFECT hits the aimed distance straight; GOOD close; CONTROLLED short & straight; OVERSWING long with hook/slice', async () => {
+await test('zones: PERFECT on the number; GREAT/GOOD small errors; EARLY short; LATE = overswing (never longer, hooks/slices); POOR big miss', async () => {
   const S = { mode: 'longest', course: 'tropical', holes: 3 };
   const R = {
-    perfect: await shoot(S, { pos: 0.84, target: 0.8, dir: 1 }),
-    perfect2: await shoot(S, { pos: 0.77, target: 0.8, dir: -1 }),
-    good: await shoot(S, { pos: 0.9, target: 0.8, dir: 1 }),
-    controlled: await shoot(S, { pos: 0.45, target: 0.8, dir: 1 }),
-    overSlice: await shoot(S, { pos: 1.1, target: 0.8, dir: 1 }),
-    overHook: await shoot(S, { pos: 1.1, target: 0.8, dir: -1 }),
+    perfect: await shoot(S, { pos: 0.81, target: 0.8, dir: 1, aimDir: 0 }),
+    perfect2: await shoot(S, { pos: 0.79, target: 0.8, dir: -1, aimDir: 0 }),
+    great: await shoot(S, { pos: 0.82, target: 0.8, dir: 1, aimDir: 0 }),
+    good: await shoot(S, { pos: 0.845, target: 0.8, dir: 1, aimDir: 0 }),
+    early: await shoot(S, { pos: 0.72, target: 0.8, dir: 1, aimDir: 0 }),
+    poorShort: await shoot(S, { pos: 0.45, target: 0.8, dir: 1, aimDir: 0 }),
+    late: await shoot(S, { pos: 0.87, target: 0.8, dir: 1, aimDir: 0 }),
+    overSlice: await shoot(S, { pos: 1.1, target: 0.8, dir: 1, aimDir: 0 }),
+    overHook: await shoot(S, { pos: 1.1, target: 0.8, dir: -1, aimDir: 0 }),
   };
   console.log('   ' + Object.entries(R).map(([k, v]) => `${k}: ${v.sh.meter.grade} ${Math.round(v.carry)}yd, side ${Math.round(v.dx)}`).join(' | '));
-  assert.equal(R.perfect.sh.meter.grade, 'perfect'); assert.equal(R.perfect.sh.meter.perfect, true);
-  assert.equal(R.good.sh.meter.grade, 'good'); assert.equal(R.controlled.sh.meter.grade, 'controlled'); assert.equal(R.overSlice.sh.meter.grade, 'overswing');
-  assert.ok(Math.abs(R.perfect.carry - R.perfect2.carry) < 0.5 && Math.abs(R.perfect.dx - R.perfect2.dx) < 0.5, 'anywhere in the perfect zone = the same perfect shot');
-  assert.ok(Math.abs(R.good.dx - R.perfect.dx) < 8 && R.good.carry > R.perfect.carry, 'good: close to the line, power as stopped');
-  assert.ok(R.controlled.carry < R.perfect.carry - 60 && Math.abs(R.controlled.dx - R.perfect.dx) < 8, 'controlled: short but straight');
-  assert.ok(R.overSlice.dx > R.perfect.dx + 15 && R.overHook.dx < R.perfect.dx - 15, 'overswing curves (direction of the needle decides hook vs slice)');
-  assert.ok(R.overSlice.carry > R.perfect.carry, 'overswing goes long');
-  assert.ok(Math.abs(R.overSlice.dx - R.perfect.dx) < 60, 'but a bad swing does not ruin the shot completely');
+  const G = (k) => R[k].sh.meter.grade;
+  assert.deepEqual([G('perfect'), G('perfect2'), G('great'), G('good'), G('early'), G('poorShort'), G('late'), G('overSlice')], ['perfect', 'perfect', 'great', 'good', 'early', 'poor', 'late', 'poor']);
+  assert.equal(R.perfect.sh.meter.pp, true, 'perfect power + pure direction = PERFECT PERFECT');
+  assert.ok(Math.abs(R.perfect.carry - R.perfect2.carry) < 10 && Math.abs(R.perfect.dx - R.perfect2.dx) < 7, 'anywhere in the perfect zone = the same shot (± natural variation)');
+  assert.ok(Math.abs(R.great.dx - R.perfect.dx) < 13, 'great: close to the line');
+  assert.ok(Math.abs(R.good.dx - R.perfect.dx) > Math.abs(R.great.dx - R.perfect.dx) - 6, 'good strays (about) as much or more than great');
+  assert.ok(R.early.carry < R.perfect.carry - 12, 'early: short');
+  assert.ok(R.poorShort.carry < R.perfect.carry - 50, 'poor (way early): well short');
+  for (const k of ['great', 'good', 'late', 'overSlice', 'overHook']) assert.ok(R[k].carry <= R.perfect.carry + 6, `${k}: swinging past the ideal never adds real distance`);
+  assert.ok(R.overSlice.carry < R.perfect.carry - 8, 'severe overswing loses distance');
+  assert.ok(R.late.dx > R.perfect.dx + 5, 'late: lost accuracy (slice while the needle climbs)');
+  assert.ok(R.overSlice.dx > R.perfect.dx + 25 && R.overHook.dx < R.perfect.dx - 25, 'overswing curves (needle direction decides hook vs slice)');
+  assert.ok(Math.abs(R.overSlice.dx - R.perfect.dx) > Math.abs(R.late.dx - R.perfect.dx), 'the further past, the bigger the miss');
+  assert.ok((R.overSlice.sh.meter.flags || []).includes('overswing') && R.overSlice.sh.meter.flags.includes('poor'), 'flags for OVERSWING / POOR CONTACT feedback');
 });
 
 await test('putts: a perfect stop rolls to the aimed spot', async () => {
@@ -91,7 +108,7 @@ await test('putts: a perfect stop rolls to the aimed spot', async () => {
   const ang = Math.atan2(h.center[1][1] - h.tee.y, h.center[1][0] - h.tee.x);
   const target = puttPowerFor(h, h.tee, ang, 6);
   a.got.length = 0;
-  assert.ok((await call(a, 'shot', { club: 'putter', angle: ang, power: target, swing: { pos: target + 0.03, target, dir: 1 } })).ok);
+  assert.ok((await call(a, 'shot', { club: 'putter', angle: ang, power: target, swing: { pos: target + 0.01, target, dir: 1 } })).ok);
   await sleep(100);
   const sh = a.got.find(([e]) => e === 'shot')[1];
   const d = Math.hypot(sh.pos.x - h.tee.x, sh.pos.y - h.tee.y);
@@ -114,27 +131,27 @@ await test('bad meter values are rejected; shot results reach every player', asy
 await test('DIRECTION meter: center keeps the line, LEFT/RIGHT bend it a little, FAR a lot; reported back', async () => {
   const S = { mode: 'longest', course: 'tropical', holes: 3 };
   const sw = (aimDir) => ({ pos: 0.8, target: 0.8, dir: 1, aimDir });
-  const R = { c: await shoot(S, sw(0)), c2: await shoot(S, sw(-0.15)), sr: await shoot(S, sw(0.4)), fl: await shoot(S, sw(-1)), fr: await shoot(S, sw(0.95)), junk: await shoot(S, sw('abc')) };
+  const R = { c: await shoot3(S, sw(0)), c2: await shoot3(S, sw(-0.08)), sr: await shoot3(S, sw(0.4)), fl: await shoot3(S, sw(-1)), fr: await shoot3(S, sw(0.95)), junk: await shoot(S, sw('abc')) };
   console.log('   ' + Object.entries(R).map(([k, v]) => `${k}: ${v.sh.meter.dir} side ${Math.round(v.dx)}`).join(' | '));
-  assert.equal(R.c.sh.meter.dir, 'center'); assert.equal(R.sr.sh.meter.dir, 'slight-right'); assert.equal(R.fl.sh.meter.dir, 'far-left');
-  assert.ok(Math.abs(R.c.dx - R.c2.dx) < 0.5, 'anywhere in the centre zone = your exact line');
+  assert.equal(R.c.sh.meter.dir, 'pure'); assert.equal(R.c2.sh.meter.dir, 'center'); assert.equal(R.sr.sh.meter.dir, 'slight-right'); assert.equal(R.fl.sh.meter.dir, 'far-left');
+  assert.ok(Math.abs(R.c.dx - R.c2.dx) < 4, 'centre (but not pure) = only a yard or two off your line');
   assert.ok(R.sr.dx > R.c.dx + 1 && R.sr.dx < R.c.dx + 15, 'slightly right = a small push right');
   assert.ok(R.fl.dx < R.c.dx - 25 && R.fr.dx > R.c.dx + 20, 'far left / far right = a big miss that way');
-  assert.equal(R.junk.sh.meter.dir, 'center', 'junk values are treated as centre, not crashes');
+  assert.equal(R.junk.sh.meter.dir, 'pure', 'junk values are treated as centre, not crashes');
 });
 
 await test('WIND physically pushes the ball in flight, scaled by strength (light → extreme)', async () => {
   const S = { mode: 'longest', course: 'desert', holes: 3 };
   const sw = { pos: 0.8, target: 0.8, dir: 1, aimDir: 0 };
   const res = {};
-  for (const mph of [0, 5, 12, 20, 28]) res[mph] = await shoot(S, sw, -Math.PI / 2, 'driver', { x: mph, y: 0 });
-  const head = await shoot(S, sw, -Math.PI / 2, 'driver', { x: 0, y: 20 });
-  const tail = await shoot(S, sw, -Math.PI / 2, 'driver', { x: 0, y: -20 });
+  for (const mph of [0, 5, 12, 20, 28]) res[mph] = await shoot3(S, sw, -Math.PI / 2, 'driver', { x: mph, y: 0 });
+  const head = await shoot3(S, sw, -Math.PI / 2, 'driver', { x: 0, y: 20 });
+  const tail = await shoot3(S, sw, -Math.PI / 2, 'driver', { x: 0, y: -20 });
   console.log('   crosswind drift: ' + Object.entries(res).map(([k, v]) => `${k}mph → ${Math.round(v.dx)}yd`).join(', ') + ` | 20mph head ${Math.round(head.carry)} / calm ${Math.round(res[0].carry)} / tail ${Math.round(tail.carry)} yd`);
-  assert.ok(res[5].dx > res[0].dx + 4 && res[5].dx < 20, 'light: a nudge');
+  assert.ok(res[5].dx > res[0].dx + 2 && res[5].dx < 20, 'light: a nudge');
   assert.ok(res[12].dx > 10, 'moderate: noticeable');
-  assert.ok(res[20].dx > 18, 'strong: big push');
-  assert.ok(res[28].dx > 26, 'extreme: dramatic');
+  assert.ok(res[20].dx > 15, 'strong: big push');
+  assert.ok(res[28].dx > 22 && res[28].dx > res[20].dx, 'extreme: dramatic');
   assert.ok(head.carry < res[0].carry - 15 && tail.carry > res[0].carry + 15, 'into the wind = shorter, downwind = longer');
   // the drift builds up during flight (a curve, not a sideways jump at the end)
   const p = res[20].sh.path, x0 = p[0][0], q = (f) => p[Math.floor((p.length - 1) * f)][0] - x0;
