@@ -247,6 +247,7 @@ await test('CUP DRAFT: two different random captains; alternating picks (Red fir
     assert.ok(Math.abs(t.R.length - t.B.length) <= 1 && t.R.length + t.B.length === n, `balanced (${t.R.length} v ${t.B.length})`);
     assert.ok(t.R[0] === caps.R && t.B[0] === caps.B, 'captains lead their teams');
     if (n === 2) assert.equal(bots[0].drafts.filter((d) => d.type === 'pick').length, 0, 'two golfers: no draft, one per team');
+    await bots[0].until(() => bots.every((b) => b.teams), 5000, 'every device gets the reveal');
     for (const b of bots) assert.deepEqual(b.teams.teams, t, 'everyone saw the same draft');
     log(`${n} golfers → ${t.R.length} v ${t.B.length}; names "${bots[0].teams.names.R}" / "${bots[0].teams.names.B}"`);
     bots.forEach((b) => b.close());

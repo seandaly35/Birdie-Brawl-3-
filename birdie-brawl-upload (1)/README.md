@@ -2,6 +2,20 @@
 
 Real-time multiplayer golf for you and your friends. Create a private room, drop the link in your group chat, and everyone plays together from their own phone or computer. No app, no account.
 
+## Classic 2D or Immersive 3D — the host decides
+
+- **The host picks the gameplay view in the lobby**: *Classic 2D* (the original top-down game, unchanged) or *Immersive 3D*. It is a server-side room setting, so it applies to every player: late joiners, players who refresh or reconnect, and anyone joining from another device all get the host's choice. Regular players never see view controls and can't change it through settings, reconnecting or the socket API. The waiting room shows the chosen view to everyone. The host can change it until the round starts; then it is locked. If the host leaves, the new host gets the picker.
+- **Same game, different camera.** Both views use the same courses, modes, 20-player rooms, Cup draft and team names, scoring, physics, wind, clubs, direction and power meters, Perfect Perfect, overswing, lies, putting and galleries. The server runs every shot exactly as before; the 3D view only draws it.
+- **Immersive 3D** (three.js, loaded only when a room uses 3D; bundled in `public/vendor/three`, MIT licence):
+  - a 3D course built from the real hole data, with terrain from the same height functions the physics uses, plus trees, hazards, walls, moving obstacles, grandstands and galleries
+  - golfers with per-club swings (driver, woods, irons, wedges, chips and putts), timed so impact lands when the server launches the ball
+  - the ball and its tracer follow the server-calculated path frame by frame; there are no canned flights
+  - cameras: an address view behind your ball, ball-flight follow, 🎯 target inspection, a green view with slope arrows and contours (🔍), and an overview (🗺️). Drag, right-drag or two fingers to rotate; scroll or pinch to zoom; Q/E/R/T on a keyboard
+  - a course map showing fairways, hazards, balls and the pin
+  - optional **Low / High ball flight**, offered in 3D only. Low flies under the wind and runs out; High lands steeper and stops. Neither carries further than a stock shot.
+- **Performance:** High, Medium and Low graphics settings (☰ menu), with automatic selection and automatic step-down if the frame rate sags. A device without WebGL, or one that struggles at Low, is warned in the lobby and gets an **Ask host for Classic 2D** button. The host gets a one-tap prompt, but only the host decides. During a round nobody can switch; a device with no WebGL at all keeps playing on the course map.
+- Tests: `test/view3d.test.js`.
+
 ## Big rooms, shot shaping, putting & the Cup draft
 
 - **Rooms hold up to 20 golfers** in every mode. The server enforces the limit and turns away the 21st. Leaderboards, result lists and scorecards switch to compact layouts and scroll on phones.
@@ -99,5 +113,7 @@ shared/physics.js  Ball physics — run by the server, used by the client for pr
 shared/courses.js  The original courses (generated from fixed seeds, so they're the same every time)
 shared/courses-real.js + shared/real/*.js  The real-world championship layouts (hand-authored hole descriptions)
 public/            The game client (Canvas renderer, UI, touch controls, sound)
+public/js/render3d.js  The Immersive 3D view (three.js; presentation only)
+public/vendor/three/   three.js r187 (MIT), served locally
 test/              Automated multiplayer tests + bots
 ```

@@ -494,6 +494,13 @@ export const SHAPES = {
   draw: { id: 'draw', name: 'Draw', curve: -1, carry: 0.985, loft: -1.5, spin: 0.85, roll: 1.1 },
   fade: { id: 'fade', name: 'Fade', curve: 1, carry: 0.98, loft: 1.5, spin: 1.15, roll: 0.9 },
 };
+// optional trajectory (offered in Immersive 3D): a higher ball lands steeper and stops; a lower one
+// stays under the wind, lands shallower and runs. Neither is longer in the air than a stock shot.
+export const TRAJ = {
+  normal: { id: 'normal', name: 'Normal', loft: 0, carry: 1, spin: 1, roll: 1 },
+  high: { id: 'high', name: 'High', loft: 5, carry: 0.98, spin: 1.12, roll: 0.82 },
+  low: { id: 'low', name: 'Low', loft: -5, carry: 0.98, spin: 0.85, roll: 1.25 },
+};
 export const SHAPE_CURVE = { driver: 17, wood: 15, iron: 11, wedge: 6, chip: 2, putter: 0 }; // sideways yd/s² in flight
 // +1: the ball curves to the right, -1: to the left, 0: straight
 export function shapeDir(shape, hand = 'R') { const c = SHAPES[shape]?.curve || 0; return hand === 'L' ? -c : c; }
@@ -509,8 +516,9 @@ export function launch(hole, start, club, angle, power, opts = {}) {
   const lie = opts.lie || lieInfo(hole, start, angle, { isTee: opts.isTee, plugged: opts.plugged, surf });
   const fx = lieEffect(lie, club.id);
   const sh = SHAPES[opts.shape] || SHAPES.straight, sd = shapeDir(opts.shape, opts.hand);
-  const carry = club.carry * power * fx.dist * pm * sh.carry;
-  const th = (Math.max(6, club.loft + fx.loft + sh.loft) * Math.PI) / 180;
+  const tj = (club.id === 'driver' || club.id === 'wood' || club.id === 'iron' || club.id === 'wedge') ? TRAJ[opts.traj] || TRAJ.normal : TRAJ.normal;
+  const carry = club.carry * power * fx.dist * pm * sh.carry * tj.carry;
+  const th = (Math.max(6, club.loft + fx.loft + sh.loft + tj.loft) * Math.PI) / 180;
   const v = Math.sqrt((carry * GRAVITY) / Math.sin(2 * th));
   const vh = v * Math.cos(th), vz = v * Math.sin(th), z0 = opts.isTee ? hole.elev || 0 : 0;
   // shaped shots start on the far side of the line and curve back to it (in still air) by the landing
@@ -522,7 +530,7 @@ export function launch(hole, start, club, angle, power, opts = {}) {
   }
   return {
     vx: Math.cos(angle) * vh, vy: Math.sin(angle) * vh, vz,
-    z0, surf, lie, fx, shapeAcc, shapeDir: sd, shapeSpin: sh.spin, shapeRoll: sh.roll,
+    z0, surf, lie, fx, shapeAcc, shapeDir: sd, shapeSpin: sh.spin * tj.spin, shapeRoll: sh.roll * tj.roll,
   };
 }
 

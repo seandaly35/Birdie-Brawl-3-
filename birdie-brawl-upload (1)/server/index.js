@@ -112,6 +112,7 @@ io.on('connection', (socket) => {
     socket.leave(socket.data.code || '');
     socket.data.code = null; socket.data.pid = null;
   }));
+  socket.on('view:request', wrap((v) => { const { room, pid } = ctx(); return room ? room.requestView(pid, v === '2d' ? '2d' : String(v || '')) : 'No room'; }));
   socket.on('room:settings', wrap((s) => { const { room, pid } = ctx(); return room ? room.updateSettings(pid, s) : 'No room'; }));
   socket.on('room:kick', wrap((target) => { const { room, pid } = ctx(); return room ? room.kick(pid, String(target)) : 'No room'; }));
   socket.on('game:start', wrap(() => { const { room, pid } = ctx(); return room ? room.startGame(pid) : 'No room'; }));

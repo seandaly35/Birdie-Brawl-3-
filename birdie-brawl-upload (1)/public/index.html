@@ -25,6 +25,8 @@
 </head>
 <body>
   <canvas id="game"></canvas>
+  <canvas id="game3d" class="hidden-3d"></canvas>
+  <div class="tags3d" id="tags3d"></div>
 
   <!-- ============ HOME ============ -->
   <section id="screen-home" class="screen active">
@@ -104,6 +106,7 @@
         </div>
         <div class="card settings-card">
           <div class="card-title">Game <span class="host-note" id="host-note"></span></div>
+          <div class="view-pick" id="view-pick"></div>
           <div class="modes" id="modes"></div>
           <div class="card-subtitle">Course</div>
           <div class="courses" id="courses"></div>
@@ -116,6 +119,7 @@
           </div>
         </div>
       </div>
+      <div class="view-badge" id="view-badge"></div>
       <div class="lobby-foot">
         <button class="btn btn-ghost" id="lobby-chat-btn">💬 Chat <span class="badge hidden" id="lobby-unread">0</span></button>
         <button class="btn btn-primary btn-xl" id="btn-start">Tee Off! ⛳</button>
@@ -159,6 +163,16 @@
       </div>
     </div>
     <div class="emote-pop hidden" id="emote-pop"></div>
+    <div class="cam3d" id="cam3d">
+      <canvas class="minimap3d" id="minimap3d" width="120" height="170" title="Course map — tap for the overview"></canvas>
+      <div class="cam3d-btns">
+        <button class="c3" id="c3-left" title="Rotate left (Q)">⟲</button>
+        <button class="c3" id="c3-right" title="Rotate right (E)">⟳</button>
+        <button class="c3" id="c3-target" title="Inspect your target (T)">🎯</button>
+        <button class="c3" id="c3-reset" title="Reset camera (R)">🎥</button>
+      </div>
+      <div class="traj3d" id="traj3d" title="Ball flight: lower runs out and fights the wind; higher lands softer"><b>FLIGHT</b><button data-traj="low">Low</button><button data-traj="normal">Std</button><button data-traj="high">High</button></div>
+    </div>
   </section>
 
   <!-- ============ OVERLAYS ============ -->
@@ -179,6 +193,7 @@
     <div class="sheet-card">
       <button class="sheet-btn" id="m-sound">🔊 Sound: On</button>
       <button class="sheet-btn" id="m-crowd">🏟️ Crowd noise: On</button>
+      <button class="sheet-btn hidden" id="m-gfx">🎮 3D graphics: Auto</button>
       <button class="sheet-btn" id="m-hand">🏌️ Golfer: Right-handed</button>
       <button class="sheet-btn" id="m-invite">🔗 Copy invite link</button>
       <button class="sheet-btn" id="m-howto">❓ How to play</button>
