@@ -3,7 +3,7 @@ import { Renderer, flightArc, hexA } from './render.js';
 import { drawAvatar, avatarCanvas, COLORS, HATS, FACES } from './avatar.js';
 import { sfx, crowd, unlockAudio, isMuted, setMuted, crowdMuted, setCrowdMuted } from './audio.js';
 import { SwingMeter } from './swing.js';
-import { CLUBS, CLUB_ORDER, surfaceAt, SURF, predictLanding, lieMultiplier, lieInfo, lieEffect, SWING, puttMax, puttPowerFor, windAt, windLevel, windPeak, slopeAt, greenWords } from '/shared/physics.js';
+import { CLUBS, CLUB_ORDER, surfaceAt, SURF, predictLanding, simulateShot, lieMultiplier, lieInfo, lieEffect, SWING, puttMax, puttPowerFor, windAt, windLevel, windPeak, slopeAt, greenWords } from '/shared/physics.js';
 import { COURSES, MODES, FULL_COURSES, NEW_COURSES, REAL_COURSES, getHole } from '/shared/courses.js';
 import { CUP_FORMATS, CUP_PRESETS, CUP_NAME, TEAMS, presetFormats } from '/shared/cup.js';
 
@@ -51,9 +51,7 @@ const S = {
   balls: new Map(), club: 'driver', clubManual: false, camMode: 'auto', chat: [], unread: 0, emotes: [], preparing: new Map(),
   watch: null, shotPending: false, ctpBoard: new Map(), invite: null, final: null, introUntil: 0, lastAimEmit: 0, boardCollapsed: window.innerWidth < 520,
   shownHint: store.get('bb-hint', 0), lastFrameAim: null, holeEndData: null,
-  traj: 'normal', gfx: ['auto', 'high', 'medium', 'low'].includes(store.get('bb_gfx', 'auto')) ? store.get('bb_gfx', 'auto') : 'auto',
 };
-let V3 = null, V3loading = null; // Immersive 3D view (loaded only when a room uses it)
 const me = () => (S.room && S.me ? S.room.players.find((p) => p.id === S.me.id) : null);
 const isHost = () => S.room && S.me && S.room.hostId === S.me.id;
 const player = (id) => S.room?.players.find((p) => p.id === id);
@@ -73,7 +71,7 @@ function measureHud() {
   const botEdge = Math.min(bot.top, info.height ? info.top : bot.top, hint.height ? hint.top : bot.top);
   R.safeBottom = Math.max(0, window.innerHeight - botEdge + 16 - 130);
 }
-function onResize() { R.resize(window.innerWidth, window.innerHeight); V3?.resize(); if (S.screen === 'game') { measureHud(); frameCamera(true); } }
+function onResize() { R.resize(window.innerWidth, window.innerHeight); if (S.screen === 'game') { measureHud(); frameCamera(true); } }
 window.addEventListener('resize', onResize);
 window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
 document.addEventListener('gesturestart', (e) => e.preventDefault());
@@ -268,7 +266,6 @@ function renderLobby() {
     seg.appendChild(b);
   }
   renderCupLobby(st, host);
-  renderViewPick(st, host);
   $('#btn-start').classList.toggle('hidden', !host);
   $('#wait-host').classList.toggle('hidden', host);
   const n = st.players.filter((p) => p.connected).length;
@@ -394,9 +391,11 @@ async function openModal(kind) {
       <p><b>Aim:</b> tap or drag on the course to pick the exact spot you want the ball to land (or, with the putter, stop). The dotted arc shows the flight, wind included. Only you can see your aim.</p>
       <p><b>Swing (2 taps):</b> press <b>START SWING</b>. <b>① Direction:</b> a marker slides left ↔ right; tap when it's in the green <b>CENTER</b> to hit your line exactly. Tapping in LEFT/RIGHT bends the shot a little that way, FAR LEFT/RIGHT a lot. <b>② Power:</b> a needle then sweeps the power bar; stop it on the white line in the narrow gold <b>PERFECT</b> zone to reach the spot you aimed at. Around it are <b>GREAT</b> (green) and <b>GOOD</b> (yellow); further out is <b>EARLY / LATE</b> and then <b>POOR</b>. Stopping early comes up short. Stopping late is an <b>OVERSWING</b>: it never goes further, it costs accuracy and contact and hooks or slices (and loses distance when it's bad). Perfect power with a <b>PURE</b> direction tap is a <b>PERFECT PERFECT</b>. Long clubs have tighter windows than wedges.</p>
       <p><b>Shot shape:</b> before each swing pick <b>Straight</b> (the default), <b>Draw</b> or <b>Fade</b>. A draw starts right and curves back right-to-left, flies lower and runs out. A fade starts left, curves left-to-right, flies higher and lands softer. Both bend back to your aim line and carry a touch less than straight. Use them to get round doglegs and trees, or to hold a shot against the wind. Left-handed? Switch it in the ☰ menu and everything mirrors.</p>
-      <p><b>Ryder Cup draft:</b> two random captains (Red and Blue) take turns picking the rest of the room, Red first, then each captain names their team.</p>
+      <p><b>Ryder Cup draft:</b> two random captains pick the rest of the room in a <b>snake draft</b>: Red, Blue, Blue, Red, Red, Blue… Then each captain names their team. The Cup ends the moment one team can no longer be caught.</p>
       <p><b>Lies & conditions:</b> the aim guide shows where the ball lands in <b>still air</b>, so allow for the wind yourself. Light rough, heavy rough, deep rough, fairway and greenside bunkers, plugged lies and uphill/downhill/sidehill slopes all change distance, spin and accuracy; the panel above your clubs tells you what you're dealing with. Fairways roll and tilt, so the ball doesn't always stop where it lands.</p>
-      <p><b>Clubs:</b> the ★ club is recommended for your distance. Driver goes farthest; wedges stop fast; the putter rolls along the ground.</p>
+      <p><b>Clubs:</b> Driver, 3 Wood, 5 Wood, 3 & 4 Hybrids, Iron, Pitching, Gap & Lob Wedges, Chip and Putter. The ★ club is recommended for your distance. Each club button shows its carry from your lie; the shot info shows the estimated <b>carry and total</b> with today's wind and elevation. Hybrids are the best clubs out of rough; the lob wedge flies highest and stops fastest but is touchy from tight lies.</p>
+      <p><b>Spin (🌀):</b> open Spin in the swing panel and drag the dot on the ball. Low = <b>backspin</b> (flies higher, checks up, can spin back on firm greens). High = <b>topspin</b> (flies lower, runs out). Left/right = <b>sidespin</b> (bends that way, on top of any draw or fade). Wedges hold the most spin, drivers the least. You only get the spin you strike: a mishit, rough or sand gives less.</p>
+      <p><b>Camera:</b> drag with the right mouse button (or Shift-drag, or ✋ on the camera pad), two fingers on a phone, or <b>W A S D</b> to move the view up, down and across the hole; <b>Q / E</b>, the scroll wheel or a pinch zooms. 🎯 or <b>R</b> returns to your aiming view. Moving the camera never changes your aim.</p>
       <ul><li>🏖️ Bunkers & rough eat distance and accuracy</li><li>🌊 Water / out of bounds = +1 penalty, replay from your last spot</li><li>➰ Arrows on greens show the slope — the ball will break that way</li><li>🌬️ Wind is a big deal: it pushes the ball the whole time it's in the air (and a little as it rolls). Check the wind box (speed, LIGHT → EXTREME, gusts) and aim upwind. Gusts come and go, the same for everyone.</li><li>⛳ Greens: every green has its own speed (stimp), firmness and moisture — check the ⛳ box next to the wind. High, spinning wedges bite (and can spin back on soft greens); low, fast shots skip and release; downhill landings run out, uphill ones hold; side slopes kick the ball. No two landings are exactly alike.</li><li>🔍 Tap <b>🔍 GREEN</b> (or press Z) before your shot to zoom in and read the green: contour lines, shading, downhill arrows (white gentle · yellow medium · red steep), highs and lows. Pinch or scroll to zoom by hand; tap 🔍 again to go back. Only you see your view.</li><li>🚫 No power-ups or boosts — it's all skill, club choice, wind and reading the greens.</li><li>🏟️ Tournament galleries: the crowd applauds when you find the green, cheers close approaches and roars for long putts, chip-ins and aces. Everyone hears the same reaction. Turn the crowd noise off in the ☰ menu if you prefer.</li><li>🌀 Moving obstacles (mini-golf windmills &amp; tunnels, rooftop drones &amp; service carts) keep moving — time your shot!</li></ul>
       <p><b>Everyone plays at the same time</b> — you'll see your friends' balls fly in real time. The hole ends when everyone's holed out.</p>
       <p><b>🏆 The Birdie Cup:</b> Red vs Blue teams are drawn at random. Each round uses a different format: Fourball (best ball), Foursomes (alternate shot with one shared ball), Scramble (pick the best shot), Singles, Closest to the Pin and Longest Drive. Win a match for 1 point, halve it for ½. A tie goes to a sudden-death playoff.</p>
@@ -434,16 +433,13 @@ function startHoleClient(h, rejoin = false) {
   R.setHole(S.hole);
   $('#holeend').classList.add('hidden'); $('#final').classList.add('hidden');
   for (const p of S.room?.players || []) if (p.ball) ensureBall(p.ball.id || p.id, p.ball);
-  S.clubManual = false; S.camMode = 'auto'; R.greenRead = false; renderGreenUi();
+  S.clubManual = false; S.camMode = 'auto'; R.greenRead = false; renderGreenUi(); CAM.hand = false; renderCamPad();
   S.ctpBoard = new Map(); setTimeout(renderCtpLive, 0);
   recommendClub();
   // flyover: show whole hole, then zoom to your ball
   R.fitHole(); R.snap();
-  S.traj = 'normal';
-  if (V3 && is3D()) { try { V3.resetOrbit(); V3.setHole(S.hole); } catch (e) { console.error('3D hole build failed', e); } }
-  else if (is3D()) { ensure3D(); if (S.no3d && !S._no3dSaid) { S._no3dSaid = true; setTimeout(() => toast('3D graphics aren\'t available on this device — showing the course map so you can keep playing. Ask the host for Classic 2D next round.', 'bad', 5200), 1500); } }
   if (!rejoin || serverNow() < S.startAt) showIntro();
-  renderHud(); render3DControls();
+  renderHud();
 }
 // Balls are keyed by ball id: normally the player's id, but Foursomes partners share one ball.
 function ensureBall(key, b) {
@@ -476,7 +472,7 @@ function showIntro() {
   intro.classList.remove('hidden');
   clearTimeout(S.introTimer);
   const ms = Math.max(1200, S.startAt - serverNow());
-  S.introUntil = performance.now() + ms; S.introFrom = performance.now();
+  S.introUntil = performance.now() + ms;
   S.introTimer = setTimeout(() => { intro.classList.add('hidden'); frameCamera(); maybeHint(); }, ms);
   sfx.whoosh();
 }
@@ -496,7 +492,7 @@ function canShoot() {
 function availableClubs() {
   if (!S.hole) return [];
   if (S.hole.mini) return ['putter'];
-  if (S.hole.drive) return ['driver', 'wood'];
+  if (S.hole.drive) return ['driver', 'wood', 'wood5'];
   return CLUB_ORDER;
 }
 // the lie under my ball for the current line (rough depth, bunker, plugged, slope…)
@@ -521,7 +517,7 @@ function recommendClub() {
   else if (SURF[surf]?.green || (dist < 22 && ['fairway', 'fringe', 'tee', 'roof', 'bridge'].includes(surf))) pick = 'putter';
   else {
     pick = surf === 'tee' || surf === 'fairway' ? 'driver' : 'wood';
-    for (const id of ['chip', 'wedge', 'iron', 'wood', 'driver']) { if (clubReach(id, surf) >= dist * 0.95) { pick = id; break; } }
+    for (const id of ['chip', 'lob', 'gap', 'wedge', 'iron', 'hybrid4', 'hybrid3', 'wood5', 'wood', 'driver']) { if (clubReach(id, surf) >= dist * 0.95) { pick = id; break; } }
   }
   S.recClub = pick;
   if (!S.clubManual) S.club = pick;
@@ -854,10 +850,10 @@ function cameraTick() {
 const swing = new SwingMeter($('#swing'), {
   sfx,
   onShape: () => { S.shapeV = (S.shapeV || 0) + 1; renderShotInfo(); },
+  onSpin: () => { S.shapeV = (S.shapeV || 0) + 1; renderShotInfo(); },
   onStart: () => { setPreparing(true); $('#emote-pop').classList.add('hidden'); if (S.camMode === 'green') { $('#swing').classList.remove('compact'); setTimeout(() => frameCamera(), 50); } },
   onCancel: () => setPreparing(false),
   onShot: (r) => {
-    S.mySwing = { at: performance.now(), club: S.club, angle: S.aimAngle, hand: S.hand, back: Math.min(1.1, Math.max(0.25, r.pos ?? 1)) };
     if (r.grade === 'perfect') { const b = myBall(); if (b) { R.burst(b.x, b.y, 'sparkle', '#ffd32a'); R.floatText(b.x, b.y, 'PERFECT!', '#ffd32a', 26); } R.shake = 4; }
     if (S.shownHint < 3) { S.shownHint++; store.set('bb-hint', S.shownHint); }
     shoot(r);
@@ -879,7 +875,7 @@ function resetAim() {
 // judging the wind is the golfer's job (the HUD shows its speed, direction and gusts)
 function fullDist() {
   const b = myBall(); if (!b || !S.hole) return 1;
-  const L = predictLanding(S.hole, { x: b.x, y: b.y }, S.club, S.aimAngle ?? 0, 1, { t0: holeNow(), isTee: me()?.ball?.strokes === 0, plugged: !!me()?.ball?.plugged, powerMult: 1, calm: true, shape: S.club === 'putter' ? 'straight' : swing.shape, hand: S.hand, traj: trajNow() });
+  const L = predictLanding(S.hole, { x: b.x, y: b.y }, S.club, S.aimAngle ?? 0, 1, { t0: holeNow(), isTee: me()?.ball?.strokes === 0, plugged: !!me()?.ball?.plugged, powerMult: 1, calm: true, shape: S.club === 'putter' ? 'straight' : swing.shape, hand: S.hand, spin: swing.spin });
   return Math.max(1, Math.hypot(L.x - b.x, L.y - b.y));
 }
 // power needed to reach the spot you aimed at → where the PERFECT zone sits on the meter
@@ -891,12 +887,8 @@ function targetPower() {
 function aimAt(e) {
   const b = myBall(); if (!b) return;
   const w = R.toWorld(e.clientX, e.clientY);
-  if (Math.hypot(w.x - b.x, w.y - b.y) * R.cam.s < 18) return; // too close to the ball to read a direction
-  aimAtWorld(w);
-}
-function aimAtWorld(w) {
-  const b = myBall(); if (!b) return;
   const dx = w.x - b.x, dy = w.y - b.y;
+  if (Math.hypot(dx, dy) * R.cam.s < 18) return; // too close to the ball to read a direction
   S.aimAngle = Math.atan2(dy, dx);
   S.aimDist = Math.hypot(dx, dy);
   S.aimFor = aimKey();
@@ -911,7 +903,53 @@ function zoomAt(sx, sy, f) {
   const T = R.target, wx = (sx - R.w / 2) / T.s + T.x, wy = (sy - R.h / 2) / T.s + T.y;
   T.s = Math.max(0.25, Math.min(40, T.s * f));
   T.x = wx - (sx - R.w / 2) / T.s; T.y = wy - (sy - R.h / 2) / T.s;
-  if (S.camMode !== 'green' && S.camMode !== 'free') { S.camMode = 'free'; R.greenRead = false; renderGreenUi(); zoomHint('Pinch / scroll to zoom · tap 🔍 to reset the view'); }
+  if (S.camMode !== 'green' && S.camMode !== 'free') { S.camMode = 'free'; R.greenRead = false; renderGreenUi(); zoomHint('Pinch / scroll to zoom · drag to move · 🎯 to return'); }
+  clampCam(); renderCamPad();
+}
+// ---- free camera: move the view up / down / across the hole. Purely local; never touches the aim or the shot.
+const CAM = { drag: null, hand: false, keys: new Set() };
+function camFree(hint) {
+  if (S.camMode !== 'free') { S.camMode = 'free'; R.greenRead = false; renderGreenUi(); if (hint) zoomHint('Camera free · WASD / drag to move · Q/E zoom · R or 🎯 to return'); }
+  renderCamPad();
+}
+// keep the view over the hole (with a little scenery around it) and at a sensible height
+function clampCam() {
+  const h = S.hole; if (!h) return;
+  const T = R.target, m = 60;
+  const full = Math.min(R.w / (h.w + 2 * m), R.h / (h.h + 2 * m));
+  T.s = Math.max(Math.max(0.25, full * 0.6), Math.min(40, T.s));
+  T.x = Math.max(-m, Math.min(h.w + m, T.x)); T.y = Math.max(-m, Math.min(h.h + m, T.y));
+}
+// hole axis: tee → pin (forward = toward the green)
+function camAxes() {
+  const h = S.hole, T = R.target;
+  let ax = h.pin.x - h.tee.x, ay = h.pin.y - h.tee.y; const L = Math.hypot(ax, ay) || 1; ax /= L; ay /= L;
+  let fx = h.pin.x - T.x, fy = h.pin.y - T.y; const lf = Math.hypot(fx, fy);
+  if (lf > 6) { fx /= lf; fy /= lf; } else { fx = ax; fy = ay; }
+  const b = myBall() || h.tee; let bx = b.x - T.x, by = b.y - T.y; const lb = Math.hypot(bx, by);
+  if (lb > 6) { bx /= lb; by /= lb; } else { bx = -ax; by = -ay; }
+  return { fwd: { x: fx, y: fy }, back: { x: bx, y: by }, right: { x: -ay, y: ax } };
+}
+function camMove(dir, amount = 0.14) { // amount: fraction of the visible height
+  if (!S.hole || S.screen !== 'game') return;
+  camFree(true);
+  const T = R.target, A = camAxes(), d = (R.h / T.s) * amount;
+  if (dir === 'in') T.s *= 1 + amount * 1.6; else if (dir === 'out') T.s /= 1 + amount * 1.6;
+  else { const v = dir === 'fwd' ? A.fwd : dir === 'back' ? A.back : dir === 'left' ? { x: -A.right.x, y: -A.right.y } : A.right; T.x += v.x * d; T.y += v.y * d; }
+  clampCam();
+}
+function camReset() { CAM.hand = false; if (S.camMode === 'free' || S.camMode === 'overview') S.camMode = 'auto'; R.greenRead = S.camMode === 'green'; renderGreenUi(); frameCamera(); renderCamPad(); }
+function camTick(dt) { // held keys glide the view
+  if (!CAM.keys.size || S.screen !== 'game' || !S.hole) return;
+  const map = { w: 'fwd', s: 'back', a: 'left', d: 'right', e: 'in', q: 'out', '+': 'in', '=': 'in', '-': 'out' };
+  for (const k of CAM.keys) if (map[k]) camMove(map[k], Math.min(0.05, dt * (map[k] === 'in' || map[k] === 'out' ? 0.7 : 1.1)));
+}
+function renderCamPad() {
+  const pad = $('#campad'); if (!pad) return;
+  pad.classList.toggle('hidden', S.screen !== 'game' || !S.hole);
+  pad.classList.toggle('free', S.camMode === 'free');
+  $('#cp-hand').classList.toggle('on', CAM.hand);
+  document.body.classList.toggle('cam-hand', CAM.hand);
 }
 function pinchInfo() { const p = [...touches.values()].slice(0, 2); return { d: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y), x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 }; }
 canvas.addEventListener('wheel', (e) => { if (S.screen !== 'game' || !S.hole) return; e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
@@ -923,7 +961,9 @@ canvas.addEventListener('pointerdown', (e) => {
     if (S.aimBefore) { S.aimAngle = S.aimBefore.a; S.aimDist = S.aimBefore.d; S.aimFor = S.aimBefore.f; }
     S.aiming = null; const pi = pinchInfo(); S.pinch = { ...pi, s0: R.target.s }; return;
   }
-  if (!canShoot() || swing.busy || swing.state === 'sent') return;
+  // pan the view: right / middle mouse, Shift-drag, drag mode (✋), or any drag when it isn't your shot to aim
+  const panOnly = e.button === 1 || e.button === 2 || e.shiftKey || CAM.hand || !canShoot() || swing.busy || swing.state === 'sent';
+  if (panOnly) { if (S.screen === 'game' && S.hole) { try { canvas.setPointerCapture(e.pointerId); } catch {} CAM.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }; } return; }
   try { canvas.setPointerCapture(e.pointerId); } catch {}
   S.aimBefore = { a: S.aimAngle, d: S.aimDist, f: S.aimFor };
   S.aiming = e.pointerId;
@@ -936,11 +976,20 @@ canvas.addEventListener('pointermove', (e) => {
     const pi = pinchInfo(), f = pi.d / Math.max(10, S.pinch.d);
     zoomAt(pi.x, pi.y, (S.pinch.s0 * f) / R.target.s);
     R.target.x -= (pi.x - S.pinch.x) / R.target.s; R.target.y -= (pi.y - S.pinch.y) / R.target.s; S.pinch.x = pi.x; S.pinch.y = pi.y;
-    return;
+    clampCam(); return;
+  }
+  if (CAM.drag?.id === e.pointerId) {
+    const dx = e.clientX - CAM.drag.x, dy = e.clientY - CAM.drag.y;
+    if (!CAM.drag.moved && Math.hypot(dx, dy) < 4) return;
+    if (!CAM.drag.moved) camFree(true);
+    CAM.drag.moved = true;
+    R.target.x -= dx / R.target.s; R.target.y -= dy / R.target.s; R.cam.x -= dx / R.cam.s; R.cam.y -= dy / R.cam.s; // the ground follows your finger
+    CAM.drag.x = e.clientX; CAM.drag.y = e.clientY;
+    clampCam(); return;
   }
   if (S.aiming === e.pointerId && canShoot() && !swing.busy) aimAt(e);
 });
-const endTouch = (e) => { touches.delete(e.pointerId); if (touches.size < 2) S.pinch = null; if (S.aiming === e.pointerId) S.aiming = null; };
+const endTouch = (e) => { touches.delete(e.pointerId); if (touches.size < 2) S.pinch = null; if (S.aiming === e.pointerId) S.aiming = null; if (CAM.drag?.id === e.pointerId) CAM.drag = null; };
 canvas.addEventListener('pointerup', endTouch);
 canvas.addEventListener('pointercancel', endTouch);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -969,13 +1018,33 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key === 'v' || e.key === 'V') $('#btn-view').click();
   if (e.key === 'z' || e.key === 'Z') toggleGreenZoom();
+  const ck = e.key.toLowerCase();
+  if (['w', 'a', 's', 'd', 'q', 'e', '+', '=', '-'].includes(ck) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (!CAM.keys.has(ck)) { CAM.keys.add(ck); camMove({ w: 'fwd', s: 'back', a: 'left', d: 'right', e: 'in', q: 'out', '+': 'in', '=': 'in', '-': 'out' }[ck], 0.06); } }
+  if (ck === 'r' && !e.ctrlKey && !e.metaKey) camReset();
+  if (ck === 'm') { CAM.hand = !CAM.hand; renderCamPad(); }
+  if (ck === 'c') togglePad();
   if (e.key === 'Escape') { swing.cancel(); closeChat(); }
 });
+window.addEventListener('keyup', (e) => CAM.keys.delete(e.key.toLowerCase()));
+window.addEventListener('blur', () => CAM.keys.clear());
+function togglePad() { const p = $('#campad'); if (window.innerWidth >= 900) p.classList.toggle('closed'); else p.classList.toggle('open'); }
+function initCamPad() {
+  $('#cp-toggle').onclick = () => { togglePad(); sfx.click(); };
+  $('#cp-hand').onclick = () => { CAM.hand = !CAM.hand; if (CAM.hand) camFree(false); renderCamPad(); sfx.click(); zoomHint(CAM.hand ? 'Drag mode: drag to move the view · tap ✋ again to aim' : 'Tap the course to aim'); };
+  $('#cp-reset').onclick = () => { camReset(); sfx.click(); };
+  let rep = null;
+  const stop = () => { clearInterval(rep); rep = null; };
+  for (const b of document.querySelectorAll('#campad .cp[data-mv]')) {
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); camMove(b.dataset.mv, 0.12); stop(); rep = setInterval(() => camMove(b.dataset.mv, 0.035), 60); });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, stop);
+  }
+}
 async function shoot(r) {
   S.shotPending = true;
   if (S.camMode === 'green' || S.camMode === 'free') { S.camMode = 'auto'; R.greenRead = false; renderGreenUi(); }
+  if (CAM.hand) { CAM.hand = false; } renderCamPad();
   const angle = S.aimAngle ?? 0;
-  const res = await emit('shot', { club: S.club, angle, power: Math.max(0.02, Math.min(1, r.pos)), shape: r.shape || 'straight', hand: S.hand, traj: trajNow(), swing: { pos: r.pos, target: r.target, dir: r.dir, aimDir: r.aimDir } });
+  const res = await emit('shot', { club: S.club, angle, power: Math.max(0.02, Math.min(1, r.pos)), shape: r.shape || 'straight', hand: S.hand, spin: r.spin, swing: { pos: r.pos, target: r.target, dir: r.dir, aimDir: r.aimDir } });
   if (!res.ok) { S.shotPending = false; toast(res.error, 'info'); swing.hide(); }
   setPreparing(false);
 }
@@ -996,7 +1065,7 @@ function updateSwing() {
     swing.hide(); setPreparing(false); measureHud();
   }
 }
-function selectClub(id) { if (swing.busy) return; S.club = id; S.clubManual = id !== S.recClub; sfx.click(); renderClubs(); renderShotInfo(); swing.updateClub(id); frameCamera(); render3DControls(); }
+function selectClub(id) { if (swing.busy) return; S.club = id; S.clubManual = id !== S.recClub; sfx.click(); renderClubs(); renderShotInfo(); swing.updateClub(id); frameCamera(); }
 
 // =====================================================================
 // HUD
@@ -1056,8 +1125,10 @@ function renderClubs() {
     const c = CLUBS[id];
     const btn = el('button', 'club' + (S.club === id ? ' sel' : '') + (S.recClub === id ? ' rec' : ''));
     btn.append(el('b', '', c.short), el('small', '', `${Math.round(clubReach(id, surf))}y`));
+    btn.title = id === 'putter' ? 'Putter' : `${c.name} · ${c.loft}° loft · stock carry ${c.carry} yd`;
     btn.onclick = () => selectClub(id);
     wrap.appendChild(btn);
+    if (S.club === id) requestAnimationFrame(() => { try { btn.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch {} });
   }
 }
 function renderShotInfo() {
@@ -1079,9 +1150,6 @@ function renderShotInfo() {
   const items = [];
   if (!S.hole.drive && mode !== 'ctp') items.push(`Stroke ${p.ball.strokes + 1}`);
   if (!S.hole.drive) items.push(d < 30 && SURF[surf]?.green ? `📍 ${Math.round(d * 3)} ft` : `📍 ${d} yd`);
-  if (use3D() && S.aimDist !== undefined && !S.hole.drive) items.push(`🎯 ${S.club === 'putter' && S.aimDist < 30 ? `${Math.round(Math.min(S.aimDist, fullDist()) * 3)} ft` : `${Math.round(Math.min(S.aimDist, fullDist()))} yd`} to target`);
-  if (use3D() && S.hole.elev && p.ball.strokes === 0) items.push(`⛰️ Tee ${S.hole.elev} yd above the landing area`);
-  if (trajNow() !== 'normal') items.push(trajNow() === 'high' ? '⤴️ High flight' : '⤵️ Low flight');
   for (const t of items) wrap.appendChild(el('span', '', t));
   // the lie: what the ball is sitting in and what that does to this club
   const L = myLie();
@@ -1093,7 +1161,11 @@ function renderShotInfo() {
     wrap.appendChild(lie);
     if (S.club !== 'putter' && L.notes.length) wrap.appendChild(el('span', 'lie-note', `⛰️ ${L.notes.join(' · ')}${L.side > 0.22 ? ' → pushes right' : L.side < -0.22 ? ' → pulls left' : ''}`));
   }
-  // wind relative to this shot (no yardage: judging it is part of the game)
+  // estimated carry & total for this club on this line: full swing, today's wind, the tee's elevation,
+  // the lie, the shape and the spin you've dialled in (trees and walls left out — it's a yardage, not a forecast)
+  const est = clubEstimate(S.club);
+  if (est) { const e = el('span', 'est', `📏 ${CLUBS[S.club].short}: carry ~${est.carry} · total ${est.water ? `— (${est.water})` : `~${est.total}`} yd`); e.title = 'Full-swing estimate with this wind, elevation, lie, shape and spin. Swing timing changes it.'; wrap.appendChild(e); }
+  // wind relative to this shot
   if (!S.hole.mini && S.club !== 'putter' && S.aimAngle !== undefined) {
     const w = windAt(S.hole, holeNow());
     if (w.mph >= 3) {
@@ -1103,6 +1175,22 @@ function renderShotInfo() {
       wrap.appendChild(el('span', '', `🌬️ ${Math.round(w.mph)} mph ${[ad, cd].filter(Boolean).join(', ') || 'across'}`));
     }
   }
+}
+function clubEstimate(id) {
+  const b = myBall(), p = me();
+  if (!b || !S.hole || id === 'putter' || S.hole.mini || !p?.ball) return null;
+  const angle = S.aimAngle ?? Math.atan2(S.hole.pin.y - b.y, S.hole.pin.x - b.x);
+  const t0 = holeNow(), key = [id, angle.toFixed(3), b.x, b.y, swing.shape, swing.spin.back, swing.spin.side, S.hand, Math.floor(t0 / 1.5), S.hole.num].join('|');
+  if (S._est?.key === key) return S._est.v;
+  const clean = { ...S.hole, trees: [], walls: [], boxes: [], bumpers: [], movers: [], pads: [], portals: [] };
+  let v = null;
+  try {
+    const sim = simulateShot(clean, { x: b.x, y: b.y }, { club: id, angle, power: 1 }, { t0, isTee: p.ball.strokes === 0, plugged: !!p.ball.plugged, shape: swing.shape, hand: S.hand, spin: swing.spin, noError: true, rng: () => 0.5 });
+    const L = sim.landing || sim.end, E = sim.end;
+    v = { carry: Math.round(Math.hypot(L.x - b.x, L.y - b.y)), total: Math.round(Math.hypot(E.x - b.x, E.y - b.y)), water: sim.result === 'water' ? 'water' : sim.result === 'oob' ? 'OB' : null };
+  } catch { v = null; }
+  S._est = { key, v };
+  return v;
 }
 function scoreText(p, mode) {
   if (mode === 'classic' || mode === 'mini') {
@@ -1314,7 +1402,6 @@ socket.on('state', (st) => {
   S.room = st;
   // keep balls in sync with server state
   if (S.hole && (st.phase === 'playing' || st.phase === 'holeEnd')) for (const p of st.players) if (p.ball) ensureBall(p.ball.id || p.id, p.ball);
-  if (st.settings?.view === '3d') ensure3D();
   if (S.screen === 'lobby') renderLobby();
   if (S.screen === 'game') {
     renderHud();
@@ -1366,8 +1453,7 @@ socket.on('kicked', (k) => { store.del('bb-session'); S.room = null; show('home'
 let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  const on3 = use3D() && S.screen === 'game' && !!S.hole;
-  if (on3 !== S._on3) { S._on3 = on3; document.body.classList.toggle('view3d', on3); if (!on3) V3?.clearTags(); render3DControls(); }
+  camTick(dt);
   R.update(dt);
   if (S.screen === 'game' && S.hole) {
     const sNow = serverNow();
@@ -1398,10 +1484,9 @@ function loop(now) {
     S.emotes = S.emotes.filter((e) => now - e.at < 2700);
     let markers = null;
     if (S.choose) markers = S.choose.options.map((o) => ({ x: o.x, y: o.y, best: o.pid === S.choose.best, color: me()?.team ? TEAMS[me().team].color : '#fff', label: `${player(o.pid)?.name || '?'}${o.hazard ? ' ✗' : ` · ${o.dist < 10 ? Math.round(o.dist * 3) + 'ft' : Math.round(o.dist) + 'y'}`}` }));
-    if (use3D()) draw3D(now, sNow, holeT, dt, balls, aim, mb, markers);
-    else R.draw({ time: holeT, dt, balls, aim, emotes: S.emotes, markers });
+    R.draw({ time: holeT, dt, balls, aim, emotes: S.emotes, markers });
     if (S.choose) { const left = Math.max(0, Math.ceil((S.choose.deadline - serverNow()) / 1000)); const c = $('#choose-count'); if (c) c.textContent = `${left}s`; }
-    if (Math.floor(now / 250) !== S._tick) { S._tick = Math.floor(now / 250); updateTimer(); renderWind(); if (S._on3) layoutCam3D(); }
+    if (Math.floor(now / 250) !== S._tick) { S._tick = Math.floor(now / 250); updateTimer(); renderWind(); }
   } else if (attract) {
     const t = (now - attract.t0) / 1000;
     const h = attract.hole;
@@ -1411,7 +1496,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 function aimGuide(b, clubId, angle, power, color, isTee) {
-  const opts = { t0: holeNow(), isTee, powerMult: 1, calm: true, plugged: !!me()?.ball?.plugged, shape: clubId === 'putter' ? 'straight' : swing.shape, hand: S.hand, traj: trajNow() };
+  const opts = { t0: holeNow(), isTee, powerMult: 1, calm: true, plugged: !!me()?.ball?.plugged, shape: clubId === 'putter' ? 'straight' : swing.shape, hand: S.hand, spin: clubId === 'putter' ? null : swing.spin };
   const L = predictLanding(S.hole, { x: b.x, y: b.y }, clubId, angle, power, opts);
   if (L.putt) return { putt: true, from: { x: b.x, y: b.y }, land: { x: L.x, y: L.y }, color };
   // the landing circle shows how much a good strike from this lie can stray
@@ -1564,7 +1649,7 @@ function cupOverlay(cls) {
 function hideCupOverlay() { $('#cupov').classList.add('hidden'); }
 
 // =====================================================================
-// RYDER CUP DRAFT — captains, alternating picks, team names
+// RYDER CUP DRAFT — captains, snake-order picks, team names
 // =====================================================================
 const NAME_IDEAS = ['The Bombers', 'The Pin Seekers', 'Fairway Legends', 'The Sand Savers', 'Eagle Squad', 'Grip It & Rip It', 'The Shankapotamus', 'Birdie Brigade', 'The Yips', 'Dogleg Dynasty', 'Fore Horsemen', 'Back Nine Bandits', 'The Mulligans', 'Putt Pirates', 'Wedge Wizards', 'The Draw Dawgs'];
 let draftClock = null, draftAnnounce = null;
@@ -1605,7 +1690,7 @@ function renderDraft() {
   let html = `<div class="dr"><div class="dr-kicker">${esc(CUP_NAME)} · TEAM DRAFT</div>`;
   if (d.stage === 'captains') {
     html += `<div class="dr-capshow"><div class="dr-capcard tR" id="dr-capR"><div class="dr-caplbl">${TEAMS.R.emoji} RED CAPTAIN</div></div><div class="dr-vs">VS</div><div class="dr-capcard tB" id="dr-capB"><div class="dr-caplbl">${TEAMS.B.emoji} BLUE CAPTAIN</div></div></div>
-      <div class="dr-status big">${d.pool.length ? 'Red picks first. Captains alternate until everyone is on a team.' : 'One golfer per team — no draft needed!'}</div></div>`;
+      <div class="dr-status big">${d.pool.length ? 'Snake draft: Red picks 1st, Blue 2nd and 3rd, Red 4th and 5th… until everyone is on a team.' : 'One golfer per team — no draft needed!'}</div></div>`;
     ov.innerHTML = html;
     for (const t of ['R', 'B']) { const pc = player(d.captains[t]); const box = $(`#dr-cap${t}`); if (pc && box) { const cv = avatarCanvas(pc.avatar, 96); cv.className = 'dr-capav'; box.append(cv, el('div', 'dr-capname', pc.name)); } }
     return;
@@ -1614,6 +1699,7 @@ function renderDraft() {
     ? (turnCap === me ? `<b class="t${d.turn}">YOU'RE ON THE CLOCK</b> — tap a golfer to add them to ${nm(d.turn)}` : `${TEAMS[d.turn].emoji} <b class="t${d.turn}">${esc(turnP?.name || '?')}</b> is picking for ${nm(d.turn)}${turnP?.connected === false ? ' <span class="dr-warn">(disconnected — waiting)</span>' : ''}`)
     : d.stage === 'naming' ? (myCapSide ? '✍️ Name your team, then confirm' : '✍️ The captains are naming their teams…') : '';
   html += `<div class="dr-status">${status} <span class="dr-clock" id="dr-clock"></span></div>`;
+  if (d.stage === 'drafting' && d.order?.length) html += `<div class="dr-order" title="Snake draft: the order reverses after every pair of picks"><span>Snake order</span>${d.order.slice(0, 10).map((t, i) => `<i class="t${t}${i === 0 ? ' now' : ''}">${d.picks.length + i + 1}</i>`).join('')}${d.order.length > 10 ? '<em>…</em>' : ''}</div>`;
   html += `<div class="dr-ticker" id="dr-ticker"></div>`;
   html += `<div class="dr-stage"><div class="dr-team tR${d.stage === 'drafting' && d.turn === 'R' ? ' onclock' : ''}"><div class="dr-tname">${TEAMS.R.emoji} ${nm('R')}${d.confirmed?.R ? ' ✓' : ''}</div><div class="dr-roster" id="dr-R"></div></div>`;
   html += d.stage === 'drafting' ? `<div class="dr-pool"><div class="dr-pool-h">AVAILABLE · ${d.pool.length}</div><div class="dr-cards" id="dr-pool"></div></div>` : `<div class="dr-pool naming" id="dr-namebox"></div>`;
@@ -1836,7 +1922,8 @@ function showCupFinal(res) {
   card.innerHTML = `<div class="trophy">🏆</div><div class="cf-kicker">${esc(res.name)}${res.playoff ? ' · decided in a playoff' : ''}</div>
     <div class="cf-title">${W === 'H' ? '🤝 The Cup is shared!' : `${TEAMS[W].emoji} ${tName(W).toUpperCase()} WINS!`}</div>
     ${myT && W !== 'H' ? `<div class="cf-you">${myT === W ? 'Champions! 🎉 Your team lifts the Cup.' : 'So close — revenge next time! 💪'}</div>` : ''}
-    <div class="bigscore"><span class="tR">${fmtPts(res.points.R)}</span><small>FINAL</small><span class="tB">${fmtPts(res.points.B)}</span></div>`;
+    <div class="bigscore"><span class="tR">${fmtPts(res.points.R)}</span><small>FINAL</small><span class="tB">${fmtPts(res.points.B)}</span></div>
+    ${res.clinched && W !== 'H' ? `<div class="cf-clinch">🔒 Clinched! ${esc(tName(W === 'R' ? 'B' : 'R'))} could win at most ${fmtPts(res.clinched.open)} more point${res.clinched.open === 1 ? '' : 's'}, so the Cup ended early.${res.clinched.stopped ? ` ${res.clinched.stopped} unfinished match${res.clinched.stopped === 1 ? ' was' : 'es were'} stopped and not scored.` : ''}${res.clinched.skipped ? ` ${res.clinched.skipped} round${res.clinched.skipped === 1 ? ' wasn’t' : 's weren’t'} needed.` : ''}</div>` : ''}`;
   const rosters = el('div', 'rosters');
   for (const t of ['R', 'B']) {
     const col = el('div', `roster t${t}`);
@@ -1854,7 +1941,7 @@ function showCupFinal(res) {
   for (const r of res.rounds) {
     const F = CUP_FORMATS[r.format];
     const d = el('div', 'cf-r' + (r.result ? (r.result.R > r.result.B ? ' wR' : r.result.B > r.result.R ? ' wB' : ' wH') : ''));
-    d.append(el('span', '', `${F.icon} ${F.name}`), el('b', '', r.result ? (F.playoff ? (r.result.R > r.result.B ? tShort('R') : r.result.B > r.result.R ? tShort('B') : 'Halved') : `${fmtPts(r.result.R)}–${fmtPts(r.result.B)}`) : '—'));
+    d.append(el('span', '', `${F.icon} ${F.name}`), el('b', '', r.result ? (F.playoff ? (r.result.R > r.result.B ? tShort('R') : r.result.B > r.result.R ? tShort('B') : 'Halved') : `${fmtPts(r.result.R)}–${fmtPts(r.result.B)}${r.stopped ? ' · stopped' : ''}`) : r.status === 'skipped' ? 'not needed' : '—'));
     rounds.appendChild(d);
   }
   card.appendChild(rounds);
@@ -1886,255 +1973,12 @@ function resumeCupOverlay() {
   renderCupBar();
 }
 
-
-// =====================================================================
-// IMMERSIVE 3D — the host picks the room's view (server setting `view`).
-// The 3D view is presentation only: same shots, physics, meters and rules as Classic 2D.
-// =====================================================================
-const VIEWS = {
-  '2d': { id: '2d', name: 'Classic 2D', icon: '🗺️', blurb: 'The top-down game you know — fast, clear and light on any device.' },
-  '3d': { id: '3d', name: 'Immersive 3D', icon: '🏌️', blurb: 'Stand over the ball: 3D course, golfer swings, ball-flight camera.' },
-};
-const is3D = () => S.room?.settings?.view === '3d';
-const use3D = () => is3D() && !!V3 && !S.no3d;
-const trajNow = () => (use3D() && S.traj !== 'normal' && !['putter', 'chip'].includes(S.club) ? S.traj : 'normal');
-function ensure3D() {
-  if (V3 || V3loading || S.no3d) return V3loading;
-  let ok = false;
-  try { const c = document.createElement('canvas'); ok = !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl'))); } catch {}
-  if (!ok) { S.no3d = 'nowebgl'; if (S.screen === 'lobby') renderLobby(); return null; }
-  V3loading = import('./render3d.js').then(({ View3D }) => {
-    const cv = $('#game3d');
-    V3 = new View3D(cv, {
-      quality: S.gfx, tagLayer: $('#tags3d'),
-      onDrop: (q) => toast(`🎮 Graphics lowered to ${q.name} to keep things smooth`, 'info', 2600),
-      onWeak: () => { if (S.weak3d) return; S.weak3d = true; toast('🐢 3D is struggling on this device. Ask the host for Classic 2D before the next round (lobby).', 'bad', 5200); },
-    });
-    if (V3.software) S.weak3d = true;
-    init3DInput(cv);
-    if (S.hole && is3D()) { try { V3.setHole(S.hole); } catch (e) { console.error(e); } }
-    if (S.screen === 'lobby') renderLobby();
-    updateGfxBtn();
-    return V3;
-  }).catch((e) => { console.error('3D failed to load', e); S.no3d = 'load'; V3loading = null; if (S.screen === 'lobby') renderLobby(); else toast('3D could not start on this device — showing the course map instead.', 'bad', 4000); });
-  return V3loading;
-}
-
-// golfers to draw: me addressing / swinging, other players lining up or swinging (impact timed to the server launch)
-function golfers3D(now, sNow, mb) {
-  const out = [], col = (p) => (S.room?.cup && p.team ? TEAMS[p.team].color : p.avatar.color);
-  const prog = (club, t) => { const k = { driver: [0.95, 0.24, 0.55], wood: [0.9, 0.24, 0.55], iron: [0.85, 0.23, 0.5], wedge: [0.8, 0.22, 0.45], chip: [0.6, 0.25, 0.4], putter: [0.65, 0.35, 0.45] }[club] || [0.85, 0.23, 0.5]; // tBack, tDown, tThru
-    if (t < -k[1]) return -Math.max(0, Math.min(1, (t + k[1] + k[0]) / k[0]));
-    if (t < 0) return -(-t / k[1]);
-    return Math.min(1, t / k[2]); };
-  const p = me();
-  // my own swing: driven by the power meter, then the strike
-  const ms = S.mySwing && now - S.mySwing.at < 2600 ? S.mySwing : null;
-  if (mb && p && ms && ms.ballX !== undefined) {
-    const t = (now - ms.at) / 1000, k = 0.22;
-    out.push({ id: 'me', x: ms.ballX, y: ms.ballY, angle: ms.angle, club: ms.club, hand: ms.hand, color: col(p), p: t < k ? -ms.back * (1 - t / k) : Math.min(1, (t - k) / 0.5) });
-  } else if (mb && p && canShoot() && S.aimAngle !== undefined && swing.visible && swing.state !== 'sent') {
-    const back = swing.state === 'swing' ? -Math.min(1.05, swing.previewPower()) : 0;
-    out.push({ id: 'me', x: mb.x, y: mb.y, angle: S.aimAngle, club: S.club, hand: S.hand, color: col(p), p: back });
-  }
-  if (ms && ms.ballX === undefined && mb) { ms.ballX = mb.x; ms.ballY = mb.y; }
-  // everyone else
-  let n = 0;
-  for (const [key, b] of S.balls) {
-    if (n >= 10) break;
-    const owners = ballOwners(key); if (!owners.length) continue;
-    const a = b.anim;
-    const shooter = a ? player(a.pid) : null;
-    if (a && shooter && shooter.id !== S.me?.id) {
-      const t = (sNow - a.at) / 1000;
-      if (t > 2.2) continue;
-      const P = a.path, q = P[Math.min(P.length - 1, 6)];
-      out.push({ id: 'g' + key, x: a.start.x, y: a.start.y, angle: Math.atan2(q[1] - a.start.y, q[0] - a.start.x), club: a.club, hand: a.meter?.hand === 'L' ? 'L' : 'R', color: col(shooter), p: prog(a.club, t) }); n++;
-    } else if (!a && !b.hidden) {
-      const o = owners.find((q) => q.id !== S.me?.id && now - (S.preparing.get(q.id) || -1e9) < 20000);
-      if (!o || !S.hole) continue;
-      const club = SURF[surfaceAt(S.hole, b.x, b.y)]?.green ? 'putter' : 'iron';
-      out.push({ id: 'g' + key, x: b.x, y: b.y, angle: Math.atan2(S.hole.pin.y - b.y, S.hole.pin.x - b.x), club, hand: 'R', color: col(o), p: 0 }); n++;
-    }
-  }
-  return out;
-}
-function draw3D(now, sNow, holeT, dt, balls, aim, mb, markers) {
-  if (V3.hole !== S.hole) { try { V3.setHole(S.hole); } catch (e) { console.error(e); } }
-  for (const b of balls) { const sb = S.balls.get(b.id); b.anim = sb?.anim && sNow >= sb.anim.at ? sb.anim : null; }
-  const myTurn = mb && canShoot() && S.aimAngle !== undefined;
-  const focus = myTurn ? { x: mb.x, y: mb.y, angle: S.aimAngle, club: S.club, aimDist: Math.min(S.aimDist ?? 1e4, fullDist()), land: aim?.land || null } : null;
-  // follow the ball in the air: mine first, then whoever is being watched, then any moving ball
-  // (while I'm lining up my own shot, other players' flights don't steal the camera)
-  let fb = mb?.anim && sNow >= mb.anim.at ? mb : null;
-  if (!fb && !focus && S.watch) { const w = S.balls.get(ballKey(player(S.watch))); if (w?.anim && sNow >= w.anim.at) fb = w; }
-  if (!fb && !focus) for (const b of S.balls.values()) if (b.anim && sNow >= b.anim.at) { fb = b; break; }
-  let fly = null;
-  if (fb) { const P = fb.anim.path, L = P[P.length - 1]; fly = { x: fb.x, y: fb.y, z: fb.z || 0, sx: fb.anim.start.x, sy: fb.anim.start.y, land: { x: L[0], y: L[1] }, putt: fb.anim.club === 'putter' }; S._fly = { ...fly, z: 0, until: now + 1400, mine: fb === mb }; }
-  else if (S._fly && now < S._fly.until && (S._fly.mine || !focus)) fly = S._fly;
-  const intro = now < S.introUntil && S.introFrom ? (now - S.introFrom) / Math.max(1, S.introUntil - S.introFrom) : null;
-  let camMode = S.camMode === 'free' ? 'auto' : S.camMode;
-  if (camMode === 'target' && !focus?.land) camMode = 'auto';
-  if (fly && camMode === 'target') camMode = 'auto';
-  V3.setSafe(S._safe3?.top ?? 70 + R.safeTop, S._safe3?.bottom ?? 130 + R.safeBottom);
-  V3.draw({ time: holeT, dt, balls, aim, camMode, focus, fly: camMode === 'auto' ? fly : null, intro, golfers: golfers3D(now, sNow, mb), emotes: S.emotes, serverNow: sNow, markers });
-  // course map
-  if (++S._mmTick % 4 === 0) drawMinimap(holeT, balls);
-}
-let MM = null;
-function drawMinimap(t, balls) {
-  const cv = $('#minimap3d'); if (!cv || !S.hole) return;
-  if (!MM) { MM = new Renderer(cv); MM.thumb = true; }
-  const w = cv.clientWidth || 120, h = cv.clientHeight || 170;
-  if (MM.w !== w || MM.h !== h) MM.resize(w, h);
-  if (MM.hole !== S.hole) { MM.setHole(S.hole); MM.fitHole(); MM.snap(); }
-  MM.draw({ time: t, dt: 0.06, balls: balls.map((b) => ({ ...b, noTag: true, trail: [] })) });
-}
-S._mmTick = 0;
-
-function init3DInput(cv) {
-  const pts = new Map(); let drag = null;
-  const two = () => { const p = [...pts.values()]; return { d: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y), x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 }; };
-  cv.addEventListener('pointerdown', (e) => {
-    unlockAudio(); $('#emote-pop').classList.add('hidden');
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    try { cv.setPointerCapture(e.pointerId); } catch {}
-    if (pts.size >= 2) {
-      if (drag?.aim && S.aimBefore) { S.aimAngle = S.aimBefore.a; S.aimDist = S.aimBefore.d; S.aimFor = S.aimBefore.f; renderShotInfo(); }
-      drag = { two: true, ...two() }; return;
-    }
-    const b = myBall();
-    if (e.button === 0 && !e.shiftKey && b && canShoot() && !swing.busy && swing.state !== 'sent' && S.camMode !== 'overview' && performance.now() > S.introUntil) {
-      const w = V3.pick(e.clientX, e.clientY);
-      if (w && Math.hypot(w.x - b.x, w.y - b.y) > 1.2) {
-        S.aimBefore = { a: S.aimAngle, d: S.aimDist, f: S.aimFor };
-        drag = { aim: true, id: e.pointerId }; aimAtWorld(w); setPreparing(true); return;
-      }
-    }
-    drag = { orbit: true, id: e.pointerId, x: e.clientX, y: e.clientY };
-  });
-  cv.addEventListener('pointermove', (e) => {
-    if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (!drag) return;
-    if (drag.two && pts.size >= 2) {
-      const q = two();
-      V3.zoomBy(q.d / Math.max(10, drag.d)); V3.orbitBy(-(q.x - drag.x) * 0.006, (q.y - drag.y) * 0.004);
-      Object.assign(drag, q); return;
-    }
-    if (drag.aim && drag.id === e.pointerId) { if (canShoot() && !swing.busy) { const w = V3.pick(e.clientX, e.clientY); if (w) aimAtWorld(w); } return; }
-    if (drag.orbit && drag.id === e.pointerId) { V3.orbitBy(-(e.clientX - drag.x) * 0.006, (e.clientY - drag.y) * 0.004); drag.x = e.clientX; drag.y = e.clientY; }
-  });
-  const end = (e) => { pts.delete(e.pointerId); if (!pts.size) drag = null; else if (drag?.two && pts.size < 2) drag = null; };
-  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-  cv.addEventListener('contextmenu', (e) => e.preventDefault());
-  cv.addEventListener('wheel', (e) => { e.preventDefault(); V3.zoomBy(Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
-}
-function setCam3D(mode) { if (!S.hole) return; S.camMode = S.camMode === mode ? 'auto' : mode; V3?.resetOrbit(); R.greenRead = S.camMode === 'green'; renderGreenUi(); render3DControls(); sfx.click(); }
-// keep the 3D camera controls clear of the leaderboard / match board and the shot panel
-function layoutCam3D() {
-  const c = $('#cam3d'); if (!c) return;
-  const bd = $('#board').getBoundingClientRect(), sw = $('#swing').getBoundingClientRect();
-  const left = window.innerWidth - c.offsetWidth - 8;
-  const under = sw.height && sw.right > left - 4; // does the shot panel reach under this column?
-  const limit = (under ? sw.top : window.innerHeight - 96) - 6;
-  const top = Math.max(110, (bd.height ? bd.bottom : 70) + 8);
-  c.classList.remove('tight');
-  if (top + c.offsetHeight > limit) c.classList.add('tight');
-  c.style.top = `${Math.round(Math.max(70, Math.min(top, limit - c.offsetHeight)))}px`;
-  // the free part of the screen for the 3D framing (between the top HUD and the shot panel)
-  const ht = $('.hud-top').getBoundingClientRect(), info = $('#shotinfo').getBoundingClientRect(), hb = $('.hud-bottom').getBoundingClientRect();
-  const bot = Math.min(sw.height ? sw.top : 1e9, info.height ? info.top : 1e9, hb.top);
-  S._safe3 = { top: Math.max(60, ht.bottom + 6), bottom: Math.max(90, window.innerHeight - bot + 8) };
-}
-function render3DControls() {
-  const on = !!S._on3;
-  $('#cam3d').classList.toggle('on', on);
-  if (!on) return;
-  $('#c3-target').classList.toggle('sel', S.camMode === 'target');
-  const tj = $('#traj3d'), noTraj = !S.hole || S.hole.mini || ['putter', 'chip'].includes(S.club);
-  tj.classList.toggle('off', noTraj);
-  for (const b of tj.querySelectorAll('button')) b.classList.toggle('sel', b.dataset.traj === (noTraj ? 'normal' : S.traj));
-}
-function init3DControls() {
-  $('#c3-left').onclick = () => { V3?.orbitBy(0.45, 0); sfx.click(); };
-  $('#c3-right').onclick = () => { V3?.orbitBy(-0.45, 0); sfx.click(); };
-  $('#c3-target').onclick = () => setCam3D('target');
-  $('#c3-reset').onclick = () => { S.camMode = 'auto'; R.greenRead = false; V3?.resetOrbit(); renderGreenUi(); render3DControls(); sfx.click(); };
-  $('#minimap3d').onclick = () => setCam3D('overview');
-  for (const b of $('#traj3d').querySelectorAll('button')) b.onclick = () => { if (swing.busy) return; S.traj = b.dataset.traj; sfx.click(); render3DControls(); renderShotInfo(); };
-  $('#m-gfx').onclick = () => {
-    const order = ['auto', 'high', 'medium', 'low']; S.gfx = order[(order.indexOf(S.gfx) + 1) % order.length]; store.set('bb_gfx', S.gfx);
-    V3?.setQuality(S.gfx); updateGfxBtn();
-  };
-  window.addEventListener('keydown', (e) => {
-    if (!S._on3 || e.target.tagName === 'INPUT') return;
-    const k = e.key.toLowerCase();
-    if (k === 'q') V3.orbitBy(0.2, 0); else if (k === 'e') V3.orbitBy(-0.2, 0); else if (k === 'r') $('#c3-reset').click(); else if (k === 't') setCam3D('target');
-  });
-  socket.on('view:request', (r) => {
-    if (!isHost() || S.room?.phase !== 'lobby' || S.room.settings.view !== '3d') return;
-    const d = el('div', 'view-req');
-    d.innerHTML = `<div>📱 <b>${esc(r.name)}</b> asks for <b>Classic 2D</b> — 3D isn't running well on their device.</div>`;
-    const yes = el('button', 'btn btn-primary', 'Switch to Classic 2D'), no = el('button', 'btn btn-ghost', 'Keep 3D');
-    yes.onclick = () => { emit('room:settings', { ...S.room.settings, view: '2d' }); d.remove(); };
-    no.onclick = () => d.remove();
-    d.append(yes, no); document.body.appendChild(d); setTimeout(() => d.remove(), 15000);
-  });
-}
-function updateGfxBtn() {
-  const b = $('#m-gfx'); if (!b) return;
-  b.classList.toggle('hidden', !is3D());
-  const lvl = V3 ? ({ high: 'High', medium: 'Medium', low: 'Low' })[V3.level] : '';
-  b.textContent = `🎮 3D graphics: ${S.gfx === 'auto' ? `Auto${lvl ? ` (${lvl})` : ''}` : lvl || S.gfx}`;
-}
-// lobby: host-only picker cards; everyone sees which view the round will use
-const VIEW_ART = {
-  '2d': '<svg viewBox="0 0 120 70" aria-hidden="true"><rect width="120" height="70" fill="#3f9a45"/><path d="M50 70 C 46 52 62 40 60 26 C 58 16 66 8 74 6" stroke="#7fd957" stroke-width="16" fill="none" stroke-linecap="round"/><ellipse cx="76" cy="9" rx="11" ry="7" fill="#a3ec72"/><ellipse cx="40" cy="38" rx="7" ry="4" fill="#f6e0a0"/><path d="M92 40 q8 -6 14 2 q-4 10 -14 6z" fill="#2bc3ea"/><circle cx="76" cy="9" r="1.6" fill="#111"/><line x1="76" y1="9" x2="76" y2="-1" stroke="#fff" stroke-width="1"/><circle cx="51" cy="62" r="2.4" fill="#fff"/><path d="M51 60 L72 14" stroke="#fff" stroke-width="1" stroke-dasharray="2 3"/></svg>',
-  '3d': '<svg viewBox="0 0 120 70" aria-hidden="true"><defs><linearGradient id="vsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d8fdc"/><stop offset="1" stop-color="#cfe8f7"/></linearGradient></defs><rect width="120" height="34" fill="url(#vsky)"/><path d="M0 34 Q30 26 60 31 T120 30 V70 H0z" fill="#3f9a45"/><path d="M38 70 L54 34 L66 34 L92 70z" fill="#7fd957"/><ellipse cx="60" cy="33" rx="9" ry="2.6" fill="#a3ec72"/><line x1="61" y1="33" x2="61" y2="22" stroke="#fff" stroke-width="0.9"/><path d="M61 22 l5 1.5 -5 1.5z" fill="#ffd32a"/><path d="M14 36 q4 -10 8 0z M100 34 q5 -12 10 0z" fill="#2e6a35"/><g transform="translate(64 44)"><circle cx="0" cy="0" r="2.6" fill="#f1c27d"/><path d="M-2 2 L-3 12 L3 12 L2 2z" fill="#ff4757"/><path d="M-3 12 l-1 9 M3 12 l1 9" stroke="#2a2f3a" stroke-width="2"/><path d="M1 5 L-12 -7" stroke="#cfd6de" stroke-width="1.1"/></g><circle cx="56" cy="66" r="1.8" fill="#fff"/><path d="M56 64 Q 58 30 60 32" stroke="#fff" stroke-width="0.8" fill="none" stroke-dasharray="1.5 2"/></svg>',
-};
-function renderViewPick(st, host) {
-  const set = st.settings, cur = set.view === '3d' ? '3d' : '2d';
-  const pick = $('#view-pick'); pick.innerHTML = '';
-  pick.classList.toggle('hidden', !host);
-  if (host) {
-    pick.appendChild(el('div', 'card-subtitle', 'Gameplay view — applies to everyone in the room'));
-    const row = el('div', 'view-cards');
-    for (const v of Object.values(VIEWS)) {
-      const b = el('button', 'view-card' + (cur === v.id ? ' sel' : '')); b.dataset.view = v.id;
-      const art = el('div', 'vc-art'); art.innerHTML = VIEW_ART[v.id];
-      b.append(art, el('b', '', `${v.icon} ${v.name}`), el('small', '', v.blurb));
-      if (cur === v.id) b.appendChild(el('span', 'vc-check', '✓ Selected'));
-      b.onclick = () => { if (!isHost() || cur === v.id) return; sfx.click(); emit('room:settings', { ...S.room.settings, view: v.id }).then((r) => { if (r && r.ok === false && r.error) copied(r.error); }); };
-      row.appendChild(b);
-    }
-    pick.appendChild(row);
-  }
-  const V = VIEWS[cur];
-  const badge = $('#view-badge');
-  let warn = '';
-  if (cur === '3d' && (S.no3d || S.weak3d)) warn = S.no3d === 'nowebgl' ? '⚠️ This device can\'t run 3D graphics.' : '🐢 3D may be slow on this device.';
-  badge.className = `view-badge v${cur}` + (warn ? ' warn' : '');
-  badge.innerHTML = `<span class="vb-icon">${V.icon}</span><span><b>${V.name}</b> <small>${host ? 'You chose the view for everyone' : 'View chosen by the host — the same for every player'}</small>${warn ? `<small class="vb-warn">${warn}</small>` : ''}</span>`;
-  if (warn && !host) {
-    const btn = el('button', 'btn btn-ghost vb-btn', S._askedView ? '✔ Asked the host' : 'Ask host for Classic 2D');
-    btn.disabled = !!S._askedView;
-    btn.onclick = async () => { const r = await emit('view:request', '2d'); if (r.ok === false) copied(r.error); else { S._askedView = true; copied('Asked the host to switch to Classic 2D'); renderLobby(); } };
-    badge.appendChild(btn);
-  } else if (warn && host) {
-    const btn = el('button', 'btn btn-ghost vb-btn', 'Switch to Classic 2D');
-    btn.onclick = () => emit('room:settings', { ...S.room.settings, view: '2d' });
-    badge.appendChild(btn);
-  }
-  if (cur === '2d') S._askedView = false;
-  updateGfxBtn();
-}
-
 // =====================================================================
 // BOOT
 // =====================================================================
 async function boot() {
-  initHome(); initLobby(); initSocial(); init3DControls();
-  if (location.search.includes('bbdebug')) window.__bb = { S, canShoot, me, myBall, R, emit, get swing() { return swing; }, get V3() { return V3; } }; // used by automated browser tests
+  initHome(); initLobby(); initSocial(); initCamPad();
+  if (location.search.includes('bbdebug')) window.__bb = { S, canShoot, me, myBall, R, emit, get swing() { return swing; } }; // used by automated browser tests
   const m = location.pathname.match(/^\/(?:r|join)\/([A-Za-z0-9]{5})/) || location.search.match(/[?&]room=([A-Za-z0-9]{5})/);
   if (m) {
     S.invite = m[1].toUpperCase();
@@ -2146,7 +1990,7 @@ async function boot() {
       const info = await (await fetch(`/api/room/${S.invite}`)).json();
       if (info.ok) {
         const who = info.players.slice(0, 3).join(', ') + (info.players.length > 3 ? ` +${info.players.length - 3}` : '');
-        $('#invite-sub').textContent = `Room ${info.code} · ${MODES[info.settings.mode].emoji} ${MODES[info.settings.mode].name}${info.settings.view === '3d' ? ' · 🏌️ Immersive 3D' : ''} · with ${who}` + (info.phase !== 'lobby' ? ' (in progress — you can still join!)' : '');
+        $('#invite-sub').textContent = `Room ${info.code} · ${MODES[info.settings.mode].emoji} ${MODES[info.settings.mode].name} · with ${who}` + (info.phase !== 'lobby' ? ' (in progress — you can still join!)' : '');
         if (info.full) $('#invite-sub').textContent += ' — room is full 😢';
       } else { $('#invite-sub').textContent = `Room ${S.invite} wasn't found — it may have ended.`; }
     } catch { $('#invite-sub').textContent = `Room ${S.invite}`; }

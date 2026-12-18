@@ -2,7 +2,7 @@
 // PRIVATE AIM → START SWING → ① DIRECTION meter (left ↔ right, tap in the green centre)
 //                           → ② POWER meter (one needle, tap in the green PERFECT zone) → shot.
 // Nothing here is sent to anyone until the final tap; other players only see "lining up…".
-import { SWING, swingGrade, swingZones, swingEffect, AIMDIR, aimDirEffect, aimDirGrade } from '/shared/physics.js';
+import { SWING, swingGrade, swingZones, swingEffect, AIMDIR, aimDirEffect, aimDirGrade, SPIN_LIMIT, clampSpin, CLUBS } from '/shared/physics.js';
 
 // shot-shape buttons (labels mirror for left-handed golfers)
 const SHAPE_TXT = {
@@ -10,9 +10,9 @@ const SHAPE_TXT = {
   L: { straight: ['⬆', 'Straight', 'Flies straight down your line'], draw: ['↱', 'Draw', 'Starts left, curves left-to-right · lower, less spin, runs out'], fade: ['↰', 'Fade', 'Starts right, curves right-to-left · higher, more spin, lands softer'] },
 };
 
-const SWEEP_MS = { putter: 1700, chip: 1500, wedge: 1450 }; // power: one pass 0 → 115 %
+const SWEEP_MS = { putter: 1700, chip: 1500, wedge: 1450, gap: 1450, lob: 1450 }; // power: one pass 0 → 115 %
 const DEFAULT_SWEEP = 1400;
-const DIR_MS = { putter: 1500, chip: 1350, wedge: 1350 };   // direction: one pass left → right
+const DIR_MS = { putter: 1500, chip: 1350, wedge: 1350, gap: 1350, lob: 1350 };   // direction: one pass left → right
 const DEFAULT_DIR = 1250;
 const POWER_LEAD_MS = 180;                                     // tiny breath between the two meters
 const pct = (v) => (v / SWING.MAX) * 100;
@@ -33,9 +33,9 @@ const DIR_TXT = {
 };
 
 export class SwingMeter {
-  constructor(root, { onShot, onStart, onCancel, onShape, sfx }) {
-    this.root = root; this.onShot = onShot; this.onStart = onStart; this.onCancel = onCancel; this.onShape = onShape; this.sfx = sfx;
-    this.shape = 'straight'; this.hand = 'R';
+  constructor(root, { onShot, onStart, onCancel, onShape, onSpin, sfx }) {
+    this.root = root; this.onShot = onShot; this.onStart = onStart; this.onCancel = onCancel; this.onShape = onShape; this.onSpin = onSpin; this.sfx = sfx;
+    this.shape = 'straight'; this.hand = 'R'; this.spin = { back: 0, side: 0 };
     this.state = 'hidden';
     this.target = 0.8;
     this.aimDir = 0;
@@ -97,9 +97,27 @@ export class SwingMeter {
       b.onclick = (e) => { e.stopPropagation(); if (this.state !== 'aim') return; this.setShape(id); this.sfx?.click?.(); };
       this.shapeBtns[id] = b; this.shapeRow.appendChild(b);
     }
+    // ball spin: back / top and side, dialled on a little ball before each swing (works on top of the shape)
+    this.spinBtn = el('button', 'shp shp-spin'); this.spinBtn.type = 'button';
+    this.spinBtn.onclick = (e) => { e.stopPropagation(); if (this.state !== 'aim') return; this.toggleSpin(); this.sfx?.click?.(); };
+    this.shapeRow.appendChild(this.spinBtn);
+    this.spinPop = el('div', 'spin-pop hidden');
+    this.spinPop.innerHTML = `<div class="sp-head"><b>Ball spin</b><span class="sp-lim"></span></div>
+      <div class="sp-body"><div class="sp-ball"><div class="sp-lbl t">TOP</div><div class="sp-lbl b">BACK</div><div class="sp-lbl l">◀</div><div class="sp-lbl r">▶</div><div class="sp-box"></div><div class="sp-dot"></div></div>
+      <div class="sp-side"><div class="sp-read"></div><div class="sp-tip">Tap or drag on the ball. Low = backspin (stops, can spin back) · high = topspin (runs out) · left/right = sidespin (bends that way).</div><div class="sp-btns"><button type="button" class="sp-reset">Reset</button><button type="button" class="sp-done">Done</button></div></div></div>`;
+    this.spinPop.addEventListener('pointerdown', (e) => e.stopPropagation());
+    const ball = this.spinPop.querySelector('.sp-ball');
+    const setFrom = (e) => { const r = ball.getBoundingClientRect(); const nx = ((e.clientX - r.left) / r.width) * 2 - 1, ny = ((e.clientY - r.top) / r.height) * 2 - 1; this.setSpin({ side: nx * 1.08, back: ny * 1.08 }); };
+    let dragging = false;
+    ball.addEventListener('pointerdown', (e) => { e.preventDefault(); dragging = true; try { ball.setPointerCapture(e.pointerId); } catch {} setFrom(e); });
+    ball.addEventListener('pointermove', (e) => { if (dragging) setFrom(e); });
+    ball.addEventListener('pointerup', () => { dragging = false; });
+    ball.addEventListener('pointercancel', () => { dragging = false; });
+    this.spinPop.querySelector('.sp-reset').onclick = (e) => { e.stopPropagation(); this.setSpin({ back: 0, side: 0 }); };
+    this.spinPop.querySelector('.sp-done').onclick = (e) => { e.stopPropagation(); this.toggleSpin(false); };
     this.shapeHint = el('div', 'shp-hint');
-    r.append(this.label, this.steps, this.shapeRow, this.shapeHint, row, this.feedback, this.readout, this.x);
-    this.renderShape();
+    r.append(this.label, this.steps, this.shapeRow, this.spinPop, this.shapeHint, row, this.feedback, this.readout, this.x);
+    this.renderShape(); this.renderSpin();
     const press = (e) => { e.preventDefault(); e.stopPropagation(); this.press(e.timeStamp || performance.now()); };
     this.btn.addEventListener('pointerdown', press);
     r.addEventListener('pointerdown', (e) => { if (e.target !== this.x && e.target !== this.btn && this.busy) press(e); });
@@ -121,6 +139,30 @@ export class SwingMeter {
   }
 
   setShape(id) { this.shape = id; this.renderShape(); this.onShape?.(id); }
+  get club() { return this.ctx?.club || 'iron'; }
+  setSpin(sp) { this.spin = clampSpin(this.club, sp); this.renderSpin(); this.onSpin?.(this.spin); }
+  toggleSpin(open = this.spinPop.classList.contains('hidden')) { this.spinPop.classList.toggle('hidden', !open || this.club === 'putter'); this.renderSpin(); }
+  renderSpin() {
+    const sp = this.spin, Lm = SPIN_LIMIT[this.club] || SPIN_LIMIT.iron, pc = (v) => `${Math.round(Math.abs(v) * 100)}%`;
+    const parts = [];
+    if (sp.back > 0) parts.push(`Back ${pc(sp.back)}`); else if (sp.back < 0) parts.push(`Top ${pc(sp.back)}`);
+    if (sp.side) parts.push(`${sp.side < 0 ? '◀' : '▶'} ${pc(sp.side)}`);
+    this.spinBtn.innerHTML = `<i>🌀</i>${parts.length ? parts.join(' · ') : 'Spin'}`;
+    this.spinBtn.classList.toggle('sel', parts.length > 0);
+    this.spinBtn.title = 'Ball spin: backspin, topspin and sidespin';
+    this.spinBtn.disabled = this.state && this.state !== 'aim' && this.state !== 'hidden';
+    const P = this.spinPop;
+    P.querySelector('.sp-lim').textContent = `${CLUBS[this.club]?.name || ''} max: back ${pc(Lm.back)} · top ${pc(Lm.top)} · side ${pc(Lm.side)}`;
+    const box = P.querySelector('.sp-box'); // the club's allowed area on the ball
+    box.style.left = `${50 - Lm.side * 50}%`; box.style.width = `${Lm.side * 100}%`; box.style.top = `${50 - Lm.top * 50}%`; box.style.height = `${(Lm.top + Lm.back) * 50}%`;
+    const dot = P.querySelector('.sp-dot'); dot.style.left = `${50 + sp.side * 50}%`; dot.style.top = `${50 + sp.back * 50}%`;
+    const what = [];
+    if (sp.back > 0.6) what.push('big backspin: checks hard, can spin back on firm greens'); else if (sp.back > 0) what.push('backspin: higher flight, stops quicker');
+    if (sp.back < -0.5) what.push('heavy topspin: low and runs a long way'); else if (sp.back < 0) what.push('topspin: lower, releases after landing');
+    if (sp.side) what.push(`sidespin: bends ${sp.side < 0 ? 'left' : 'right'} off your line`);
+    P.querySelector('.sp-read').innerHTML = `<b>${parts.length ? parts.join(' · ') : 'No spin'}</b><small>${what.join('; ') || 'Stock spin for this club'}. Pure contact gives you all of it; a mishit or a bad lie gives less.</small>`;
+    this.root.classList.toggle('spun', parts.length > 0);
+  }
   setHand(h) { this.hand = h === 'L' ? 'L' : 'R'; this.renderShape(); }
   renderShape() {
     const T = SHAPE_TXT[this.hand];
@@ -143,6 +185,7 @@ export class SwingMeter {
     this.aimDir = 0; this.dirLocked = null;
     if (ctx.hand) this.hand = ctx.hand;
     this.shape = 'straight'; this.renderShape(); this.onShape?.('straight'); // straight is the default for every shot
+    this.spin = { back: 0, side: 0 }; this.spinPop.classList.add('hidden'); this.renderSpin(); this.onSpin?.(this.spin); // …and stock spin
     this.needle.style.left = '0%';
     this.zShot.classList.add('hidden'); this.feedback.innerHTML = ''; this.root.classList.remove('over-shake');
     this.dNeedle.style.left = '50%';
@@ -154,7 +197,7 @@ export class SwingMeter {
     this.x.classList.add('hidden');
   }
   hide() { this.state = 'hidden'; this.stopLoop(); this.root.classList.add('hidden'); }
-  updateClub(club) { if (this.ctx) { this.ctx.club = club; this.root.classList.toggle('putt', club === 'putter'); this.setTarget(this.target); } }
+  updateClub(club) { if (this.ctx) { this.ctx.club = club; this.root.classList.toggle('putt', club === 'putter'); this.setTarget(this.target); this.setSpin(this.spin); if (club === 'putter') this.toggleSpin(false); } }
 
   sweepMs() { return SWEEP_MS[this.ctx?.club] || DEFAULT_SWEEP; }
   dirMs() { return DIR_MS[this.ctx?.club] || DEFAULT_DIR; }
@@ -190,7 +233,7 @@ export class SwingMeter {
     if (this.state === 'aim') {
       // ① direction meter starts
       this.state = 'dir'; this.d0 = now;
-      this.setStage('dir'); this.renderShape();
+      this.setStage('dir'); this.renderShape(); this.spinPop.classList.add('hidden'); this.renderSpin();
       this.root.classList.add('swinging');
       this.label.textContent = '① DIRECTION — tap in the centre (the bright PURE strip is perfect)';
       this.btn.textContent = 'TAP!';
@@ -248,7 +291,7 @@ export class SwingMeter {
     if (g === 'perfect') { this.root.classList.add('perfect'); this.sfx?.perfectSwing?.(); }
     else if (g === 'great') this.sfx?.perfect?.();
     else this.sfx?.click();
-    this.onShot?.({ pos: this.pos, target: this.target, dir, grade: g, pp: fx.pp, aimDir: this.aimDir, dirGrade: dg, shape: this.ctx?.club === 'putter' ? 'straight' : this.shape });
+    this.onShot?.({ pos: this.pos, target: this.target, dir, grade: g, pp: fx.pp, aimDir: this.aimDir, dirGrade: dg, shape: this.ctx?.club === 'putter' ? 'straight' : this.shape, spin: this.ctx?.club === 'putter' ? { back: 0, side: 0 } : clampSpin(this.club, this.spin) });
   }
 
   cancel() {

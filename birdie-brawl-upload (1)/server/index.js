@@ -112,7 +112,6 @@ io.on('connection', (socket) => {
     socket.leave(socket.data.code || '');
     socket.data.code = null; socket.data.pid = null;
   }));
-  socket.on('view:request', wrap((v) => { const { room, pid } = ctx(); return room ? room.requestView(pid, v === '2d' ? '2d' : String(v || '')) : 'No room'; }));
   socket.on('room:settings', wrap((s) => { const { room, pid } = ctx(); return room ? room.updateSettings(pid, s) : 'No room'; }));
   socket.on('room:kick', wrap((target) => { const { room, pid } = ctx(); return room ? room.kick(pid, String(target)) : 'No room'; }));
   socket.on('game:start', wrap(() => { const { room, pid } = ctx(); return room ? room.startGame(pid) : 'No room'; }));
@@ -134,6 +133,11 @@ io.on('connection', (socket) => {
     const { room } = ctx();
     if (process.env.BB_FAST !== '1' || !room?.cup) return 'Not available';
     room.cup.forceTie = true;
+  }));
+  socket.on('debug:limit', wrap((ms) => { // test-only hook (BB_FAST=1): short hole clock so idle test golfers time out quickly
+    const { room } = ctx();
+    if (process.env.BB_FAST !== '1' || !room) return 'Not available';
+    room.debugLimit = Math.max(500, Number(ms) || 0);
   }));
   socket.on('debug:wind', wrap((w) => { // test-only hook (BB_FAST=1): pin the wind so shots can be compared
     const { room } = ctx();

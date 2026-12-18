@@ -231,7 +231,7 @@ await test('20-PLAYER ROOM: 20 fit, the 21st is refused, everyone sees everyone 
   all.forEach((b) => b.close());
 });
 
-await test('CUP DRAFT: two different random captains; alternating picks (Red first); teams even or one apart — for 2, 3, 5, 8, 13 and 20 golfers', async () => {
+await test('CUP DRAFT: two different random captains; snake-order picks (R,B,B,R,R,B,B,R…); teams even or one apart — for 2, 3, 5, 8, 13 and 20 golfers', async () => {
   for (const n of [2, 3, 5, 8, 13, 20]) {
     const bots = await room(n, { mode: 'cup', course: 'tropical', holes: 1, cupFormat: 'quick' });
     bots.forEach((b) => (b.playing = false));
@@ -241,7 +241,8 @@ await test('CUP DRAFT: two different random captains; alternating picks (Red fir
     assert.notEqual(caps.R, caps.B, 'two different captains');
     const picks = bots[0].teams.captains ? bots.at(-1).drafts.flatMap((d) => (d.type === 'pick' ? [d.pick] : [])) : [];
     assert.equal(picks.length, n - 2, 'everyone except the captains was drafted');
-    picks.forEach((p, i) => assert.equal(p.team, i % 2 ? 'B' : 'R', `pick ${i + 1} alternates (Red first)`));
+    picks.forEach((p, i) => assert.equal(p.team, ['R', 'B', 'B', 'R'][i % 4], `pick ${i + 1} follows the snake order (R,B,B,R,R,B,B,R…)`));
+    picks.forEach((_, i) => { const r = picks.slice(0, i + 1).filter((q) => q.team === 'R').length; assert.ok(Math.abs(2 * r - (i + 1)) <= 1, 'teams stay within one golfer after every pick'); });
     assert.equal(new Set(picks.map((p) => p.pid)).size, picks.length, 'nobody drafted twice');
     const t = bots[0].teams.teams;
     assert.ok(Math.abs(t.R.length - t.B.length) <= 1 && t.R.length + t.B.length === n, `balanced (${t.R.length} v ${t.B.length})`);
@@ -281,6 +282,14 @@ await test('CUP DRAFT RULES: only the captain on the clock picks, from available
   assert.ok((await call(red.s, 'draft:pick', first)).ok);
   await sleep(60);
   assert.match((await call(blue.s, 'draft:pick', first)).error, /not available/, 'a drafted golfer cannot be picked again');
+  // snake order: Blue now picks twice in a row (picks 2 and 3), then Red twice
+  assert.equal(bots[0].st.cup.draft.turn, 'B'); assert.deepEqual(bots[0].st.cup.draft.order, ['B', 'B', 'R']);
+  assert.match((await call(red.s, 'draft:pick', bots[0].st.cup.draft.pool[0])).error, /pick/i, 'red cannot pick at pick 2');
+  assert.ok((await call(blue.s, 'draft:pick', bots[0].st.cup.draft.pool[0])).ok, 'blue pick 2'); await sleep(60);
+  assert.equal(bots[0].st.cup.draft.turn, 'B', 'blue again at pick 3');
+  assert.match((await call(red.s, 'draft:pick', bots[0].st.cup.draft.pool[0])).error, /pick/i, 'red cannot pick at pick 3');
+  assert.ok((await call(blue.s, 'draft:pick', bots[0].st.cup.draft.pool[0])).ok, 'blue pick 3'); await sleep(60);
+  assert.equal(bots[0].st.cup.draft.turn, 'R', 'back to red at pick 4');
   assert.match((await call(other.s, 'draft:name', { name: 'Hackers' })).error, /right after the draft|captains/, 'naming only after the draft, by captains');
   // a newcomer who arrives mid-draft watches; the draft is not disturbed
   const late = new Bot('Late', { draft: false }); const lr = await late.join(bots[0].code); assert.ok(lr.ok);

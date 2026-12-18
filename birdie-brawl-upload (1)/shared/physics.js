@@ -10,15 +10,24 @@ export const SIM_DT = 1 / 240;
 export const SAMPLE_EVERY = 8;        // 30 samples per second in the path
 export const MAX_SIM_T = 28;
 
+// base: which original club's handling (swing window, spray, lie tables…) a newer club builds on
 export const CLUBS = {
-  driver: { id: 'driver', name: 'Driver', short: 'DR', carry: 255, loft: 13, err: 2.2 },
-  wood:   { id: 'wood',   name: '3 Wood', short: '3W', carry: 215, loft: 16, err: 1.8 },
-  iron:   { id: 'iron',   name: 'Iron',   short: 'IR', carry: 165, loft: 24, err: 1.2 },
-  wedge:  { id: 'wedge',  name: 'Wedge',  short: 'WG', carry: 95,  loft: 46, err: 0.8 },
-  chip:   { id: 'chip',   name: 'Chip',   short: 'CH', carry: 42,  loft: 34, err: 0.5 },
-  putter: { id: 'putter', name: 'Putter', short: 'PT', roll: 42,   err: 0.25 },
+  driver: { id: 'driver', name: 'Driver',         short: 'DR', carry: 255, loft: 13, err: 2.2, kind: 'driver' },
+  wood:   { id: 'wood',   name: '3 Wood',         short: '3W', carry: 215, loft: 16, err: 1.8, kind: 'wood' },
+  wood5:  { id: 'wood5',  name: '5 Wood',         short: '5W', carry: 200, loft: 19, err: 1.65, kind: 'wood', base: 'wood' },
+  hybrid3:{ id: 'hybrid3',name: '3 Hybrid',       short: '3H', carry: 189, loft: 20, err: 1.5, kind: 'hybrid', base: 'iron' },
+  hybrid4:{ id: 'hybrid4',name: '4 Hybrid',       short: '4H', carry: 177, loft: 22, err: 1.38, kind: 'hybrid', base: 'iron' },
+  iron:   { id: 'iron',   name: 'Iron',           short: 'IR', carry: 165, loft: 24, err: 1.2, kind: 'iron' },
+  wedge:  { id: 'wedge',  name: 'Pitching Wedge', short: 'PW', carry: 95,  loft: 46, err: 0.8, kind: 'wedge' },
+  gap:    { id: 'gap',    name: 'Gap Wedge',      short: 'GW', carry: 80,  loft: 51, err: 0.74, kind: 'wedge', base: 'wedge' },
+  lob:    { id: 'lob',    name: 'Lob Wedge',      short: 'LW', carry: 62,  loft: 58, err: 0.7, kind: 'wedge', base: 'wedge' },
+  chip:   { id: 'chip',   name: 'Chip',           short: 'CH', carry: 42,  loft: 34, err: 0.5, kind: 'chip' },
+  putter: { id: 'putter', name: 'Putter',         short: 'PT', roll: 42,   err: 0.25, kind: 'putter' },
 };
-export const CLUB_ORDER = ['driver', 'wood', 'iron', 'wedge', 'chip', 'putter'];
+export const CLUB_ORDER = ['driver', 'wood', 'wood5', 'hybrid3', 'hybrid4', 'iron', 'wedge', 'gap', 'lob', 'chip', 'putter'];
+// a per-club number from a tuning table, falling back to the club this one is built on
+export const cv = (tbl, id, dflt) => tbl[id] ?? tbl[CLUBS[id]?.base] ?? dflt;
+const isWedgeish = (id) => CLUBS[id]?.kind === 'wedge' || id === 'chip';
 
 export const SURF = {
   tee:     { name: 'Tee Box',     roll: 9,   bounce: 0.38, keep: 0.45, lie: 1,    err: 0 },
@@ -200,9 +209,47 @@ export function greenWords(c) {
   return { speed: sp, firm: fm, moist: ms };
 }
 // backspin each club puts on the ball (wedges grab, drivers release)
-export const SPIN = { driver: 0.15, wood: 0.25, iron: 0.5, wedge: 0.9, chip: 0.2, putter: 0 };
+export const SPIN = { driver: 0.15, wood: 0.25, wood5: 0.3, hybrid3: 0.36, hybrid4: 0.42, iron: 0.5, wedge: 0.9, gap: 0.97, lob: 1.04, chip: 0.2, putter: 0 };
 // low-flighted clubs skid and release after landing (bump-and-run chips most of all)
-export const RELEASE = { driver: 1, wood: 1, iron: 1, wedge: 1, chip: 1.6, putter: 1 };
+export const RELEASE = { driver: 1, wood: 1, wood5: 0.98, hybrid3: 1.04, hybrid4: 1.03, iron: 1, wedge: 1, gap: 0.97, lob: 0.92, chip: 1.6, putter: 1 };
+
+// ---------- player-controlled spin ----------
+// back: +1 = full backspin … −1 = full topspin · side: −1 curves the ball left … +1 right (screen terms).
+// How much each club can put on the ball (wedges grab, drivers can only take spin off; putts: none).
+export const SPIN_LIMIT = {
+  driver: { back: 0.3, top: 0.5, side: 0.55 }, wood: { back: 0.4, top: 0.5, side: 0.5 }, wood5: { back: 0.45, top: 0.5, side: 0.5 },
+  hybrid3: { back: 0.5, top: 0.55, side: 0.45 }, hybrid4: { back: 0.55, top: 0.5, side: 0.45 }, iron: { back: 0.7, top: 0.5, side: 0.4 },
+  wedge: { back: 1, top: 0.35, side: 0.3 }, gap: { back: 1, top: 0.3, side: 0.3 }, lob: { back: 1, top: 0.25, side: 0.25 },
+  chip: { back: 0.6, top: 1, side: 0.2 }, putter: { back: 0, top: 0, side: 0 },
+};
+const SIDESPIN_K = { driver: 10, wood: 9.5, wood5: 9, hybrid3: 8.5, hybrid4: 8, iron: 7, wedge: 4.5, gap: 4, lob: 3.5, chip: 2, putter: 0 }; // yd/s² sideways at full sidespin
+// clamp what the player asked for to the club's limits (the server does this for every shot)
+export function clampSpin(clubId, sp) {
+  const Lm = SPIN_LIMIT[clubId] || SPIN_LIMIT.iron;
+  const b = Number(sp?.back) || 0, sd = Number(sp?.side) || 0;
+  const r = (v) => Math.round(v * 100) / 100;
+  return { back: r(Math.max(-Lm.top, Math.min(Lm.back, b))), side: r(Math.max(-Lm.side, Math.min(Lm.side, sd))) };
+}
+// What the dialled-in spin actually does to this shot. You only get the spin you strike: a poor contact
+// (quality < 1) loses some, and a bad lie (rough, sand) can't generate backspin — topspin is easier to find.
+const NO_SPIN = { back: 0, side: 0, loft: 0, carry: 1, grab: 1, roll: 1, sideAcc: 0, wind: 1, kick: 0 };
+export function spinFx(clubId, sp, fx, quality = 1) {
+  const c = clampSpin(clubId, sp);
+  if (clubId === 'putter' || (!c.back && !c.side)) return NO_SPIN;
+  const q = Math.max(0.45, Math.min(1.1, quality));
+  const back = c.back > 0 ? c.back * q * Math.sqrt(Math.max(0.1, fx?.spin ?? 1)) : c.back * Math.min(1, 0.4 + 0.6 * q);
+  const side = c.side * q;
+  return {
+    back: Math.round(back * 100) / 100, side: Math.round(side * 100) / 100,
+    loft: (back > 0 ? 3.5 * back : 3 * back) * Math.min(1, (CLUBS[clubId]?.loft || 30) / 30), // backspin climbs, topspin flies low (less so with low-lofted clubs)
+    carry: 1 - 0.03 * Math.abs(back) - 0.02 * Math.abs(side), // spin is never free distance
+    grab: back > 0 ? 1 + 1.0 * back : 1 + 0.85 * back,      // how hard it bites on landing
+    roll: back > 0 ? 1 - 0.3 * back : 1 + 0.2 * -back,      // check-up vs release on every surface (roll compounds: keep it modest)
+    sideAcc: side * (SIDESPIN_K[clubId] ?? 6),              // curve away from the start line
+    wind: back > 0 ? 1 + 0.22 * back : 1 + 0.12 * back,     // a spinning, climbing ball rides the wind more
+    kick: 0.05 * side,                                      // sidespin grabs and kicks sideways when it lands
+  };
+}
 
 // ---------- geometry ----------
 function distToSeg(px, py, x1, y1, x2, y2) {
@@ -401,16 +448,21 @@ function collideBox(b, cx, cy, hw, hh, rest, mvx, mvy) {
 // ---------- lies: where the ball sits decides how well you can strike it ----------
 // dist: carry kept with each club · spin: backspin kept · disp: natural spray (deg) · pen: how much
 // the lie magnifies a mistimed swing · loft: launch change (deg) · roll: extra release (flyers)
-const CL = (driver, wood, iron, wedge, chip) => ({ driver, wood, iron, wedge, chip, putter: 1 });
+// hy: how much better a hybrid gets through this lie than an iron (rough: the sole glides through grass)
+const CL = (driver, wood, iron, wedge, chip, hy = 0) => ({ driver, wood, iron, wedge, chip, putter: 1,
+  wood5: Math.round((wood * 0.6 + iron * 0.4) * 1000) / 1000,
+  hybrid3: Math.min(1, Math.round((wood * 0.35 + iron * 0.65 + hy) * 1000) / 1000),
+  hybrid4: Math.min(1, Math.round((wood * 0.2 + iron * 0.8 + hy) * 1000) / 1000),
+  gap: wedge, lob: wedge });
 export const LIES = {
   tee:      { name: 'Tee', dist: CL(1, 1, 1, 1, 1), spin: 1, disp: 1.25, pen: 1, loft: 0, roll: 1 },
   fairway:  { name: 'Fairway', dist: CL(0.93, 1, 1, 1, 1), spin: 1, disp: 0.9, pen: 1, loft: 0, roll: 1 },
   fringe:   { name: 'Fringe', dist: CL(0.9, 0.97, 1, 1, 1), spin: 0.95, disp: 0.9, pen: 1, loft: 0, roll: 1 },
-  light:    { name: 'Light rough', dist: CL(0.8, 0.88, 0.93, 0.95, 0.96), spin: 0.7, disp: 1.4, pen: 1.15, loft: -1, roll: 1.15 },
-  heavy:    { name: 'Heavy rough', dist: CL(0.55, 0.68, 0.8, 0.86, 0.86), spin: 0.4, disp: 2.3, pen: 1.35, loft: -2, roll: 1.22, var: 0.045 },
-  deep:     { name: 'Deep rough', dist: CL(0.3, 0.4, 0.58, 0.74, 0.78), spin: 0.25, disp: 3.4, pen: 1.7, loft: 3, roll: 1.05, var: 0.07 },
+  light:    { name: 'Light rough', dist: CL(0.8, 0.88, 0.93, 0.95, 0.96, 0.03), spin: 0.7, disp: 1.4, pen: 1.15, loft: -1, roll: 1.15 },
+  heavy:    { name: 'Heavy rough', dist: CL(0.55, 0.68, 0.8, 0.86, 0.86, 0.08), spin: 0.4, disp: 2.3, pen: 1.35, loft: -2, roll: 1.22, var: 0.045 },
+  deep:     { name: 'Deep rough', dist: CL(0.3, 0.4, 0.58, 0.74, 0.78, 0.1), spin: 0.25, disp: 3.4, pen: 1.7, loft: 3, roll: 1.05, var: 0.07 },
   sand:     { name: 'Greenside bunker', dist: CL(0.25, 0.4, 0.62, 0.9, 0.86), spin: 0.7, disp: 1.7, pen: 1.4, loft: 2, roll: 1, var: 0.04 },
-  fwbunker: { name: 'Fairway bunker', dist: CL(0.45, 0.72, 0.86, 0.86, 0.85), spin: 0.75, disp: 1.8, pen: 1.4, loft: 0, roll: 1, var: 0.03 },
+  fwbunker: { name: 'Fairway bunker', dist: CL(0.45, 0.72, 0.86, 0.86, 0.85, 0.02), spin: 0.75, disp: 1.8, pen: 1.4, loft: 0, roll: 1, var: 0.03 },
   pot:      { name: 'Pot bunker', dist: CL(0.2, 0.3, 0.45, 0.78, 0.74), spin: 0.6, disp: 2.2, pen: 1.6, loft: 5, roll: 1, var: 0.05 },
   plugged:  { name: 'Plugged in the sand', dist: CL(0.15, 0.25, 0.35, 0.55, 0.5), spin: 0.15, disp: 2.8, pen: 1.8, loft: 6, roll: 1.4, var: 0.09 },
 };
@@ -434,7 +486,7 @@ export function lieInfo(hole, pos, aim = -Math.PI / 2, opts = {}) {
   if (LIES[key]) L = { ...LIES[key] };
   else { // other ground (waste, pine straw, snow, rock, rooftop…): from the surface's own numbers
     const lie = s.lie ?? 1, w = s.wedgeLie ?? lie;
-    L = { name: s.name, dist: CL(lie * 0.92, lie, lie, w, w), spin: s.green ? 1 : Math.max(0.3, 1 - (s.err || 0) * 0.25), disp: 0.9 + (s.err || 0) * 0.6, pen: 1 + (s.err || 0) * 0.18, loft: 0, roll: 1, var: (s.err || 0) * 0.015 };
+    L = { name: s.name, dist: CL(lie * 0.92, lie, lie, w, w, s.err ? 0.02 : 0), spin: s.green ? 1 : Math.max(0.3, 1 - (s.err || 0) * 0.25), disp: 0.9 + (s.err || 0) * 0.6, pen: 1 + (s.err || 0) * 0.18, loft: 0, roll: 1, var: (s.err || 0) * 0.015 };
   }
   L.key = key; L.surf = surf;
   // slope under the ball, relative to the shot: up > 0 = uphill lie, side > 0 = ground falls away to
@@ -464,10 +516,11 @@ export function lieEffect(L, clubId) {
   let dist = L.dist[clubId] ?? 1, loft = L.loft || 0, disp = L.disp, pen = L.pen, roll = L.roll || 1;
   if (up > 0) { dist *= 1 - 0.08 * up; loft += 5 * up; roll *= 1 - 0.15 * up; }            // uphill: higher, shorter, stops
   else if (up < 0) { dist *= 1 + 0.025 * -up; loft += 4 * up; disp += 0.5 * -up; pen += 0.2 * -up; roll *= 1 + 0.2 * -up; } // downhill: lower, runs, harder to strike
-  const sideK = { driver: 3.2, wood: 3, iron: 2.5, wedge: 1.8, chip: 1.2 }[clubId] ?? 2;
+  const sideK = cv({ driver: 3.2, wood: 3, wood5: 2.9, hybrid3: 2.6, hybrid4: 2.5, iron: 2.5, wedge: 1.8, gap: 1.7, lob: 1.6, chip: 1.2 }, clubId, 2);
   const angle = side * a * sideK;                                                            // below feet → push right, above → pull left
   disp += 0.45 * a; pen += 0.2 * a;
-  if (L.tight && (clubId === 'wedge' || clubId === 'chip')) pen *= 1.3;
+  if (L.tight && isWedgeish(clubId)) pen *= clubId === 'lob' ? 1.4 : 1.3; // a tight lie and a lot of loft: thin it or chunk it
+  if (CLUBS[clubId]?.kind === 'hybrid' && /rough/i.test(L.name || '')) { disp *= 0.85; pen = 1 + (pen - 1) * 0.8; } // hybrids are the rescue clubs
   return { dist, spin: L.spin, disp, pen, loft, roll, angle, var: L.var || 0 };
 }
 // legacy helper: carry multiplier for a surface (rough counts as the heavy stuff)
@@ -477,7 +530,7 @@ export function lieMultiplier(surfId, clubId) {
   if (LIES[key]) return LIES[key].dist[clubId] ?? 1;
   const s = SURF[surfId];
   if (!s || s.hazard) return 1;
-  if (s.wedgeLie && (clubId === 'wedge' || clubId === 'chip')) return s.wedgeLie;
+  if (s.wedgeLie && isWedgeish(clubId)) return s.wedgeLie;
   return s.lie;
 }
 export function puttMax(hole) { return hole.puttMax || CLUBS.putter.roll; }
@@ -494,14 +547,7 @@ export const SHAPES = {
   draw: { id: 'draw', name: 'Draw', curve: -1, carry: 0.985, loft: -1.5, spin: 0.85, roll: 1.1 },
   fade: { id: 'fade', name: 'Fade', curve: 1, carry: 0.98, loft: 1.5, spin: 1.15, roll: 0.9 },
 };
-// optional trajectory (offered in Immersive 3D): a higher ball lands steeper and stops; a lower one
-// stays under the wind, lands shallower and runs. Neither is longer in the air than a stock shot.
-export const TRAJ = {
-  normal: { id: 'normal', name: 'Normal', loft: 0, carry: 1, spin: 1, roll: 1 },
-  high: { id: 'high', name: 'High', loft: 5, carry: 0.98, spin: 1.12, roll: 0.82 },
-  low: { id: 'low', name: 'Low', loft: -5, carry: 0.98, spin: 0.85, roll: 1.25 },
-};
-export const SHAPE_CURVE = { driver: 17, wood: 15, iron: 11, wedge: 6, chip: 2, putter: 0 }; // sideways yd/s² in flight
+export const SHAPE_CURVE = { driver: 17, wood: 15, wood5: 14, hybrid3: 13, hybrid4: 12, iron: 11, wedge: 6, gap: 5.5, lob: 5, chip: 2, putter: 0 }; // sideways yd/s² in flight
 // +1: the ball curves to the right, -1: to the left, 0: straight
 export function shapeDir(shape, hand = 'R') { const c = SHAPES[shape]?.curve || 0; return hand === 'L' ? -c : c; }
 
@@ -516,21 +562,21 @@ export function launch(hole, start, club, angle, power, opts = {}) {
   const lie = opts.lie || lieInfo(hole, start, angle, { isTee: opts.isTee, plugged: opts.plugged, surf });
   const fx = lieEffect(lie, club.id);
   const sh = SHAPES[opts.shape] || SHAPES.straight, sd = shapeDir(opts.shape, opts.hand);
-  const tj = (club.id === 'driver' || club.id === 'wood' || club.id === 'iron' || club.id === 'wedge') ? TRAJ[opts.traj] || TRAJ.normal : TRAJ.normal;
-  const carry = club.carry * power * fx.dist * pm * sh.carry * tj.carry;
-  const th = (Math.max(6, club.loft + fx.loft + sh.loft + tj.loft) * Math.PI) / 180;
+  const sf = spinFx(club.id, opts.spin, fx, opts.spinMult ?? 1);
+  const carry = club.carry * power * fx.dist * pm * sh.carry * sf.carry;
+  const th = (Math.max(6, club.loft + fx.loft + sh.loft + sf.loft) * Math.PI) / 180;
   const v = Math.sqrt((carry * GRAVITY) / Math.sin(2 * th));
   const vh = v * Math.cos(th), vz = v * Math.sin(th), z0 = opts.isTee ? hole.elev || 0 : 0;
   // shaped shots start on the far side of the line and curve back to it (in still air) by the landing
   let shapeAcc = 0;
   if (sd) {
-    shapeAcc = sd * (SHAPE_CURVE[club.id] ?? 8) * (opts.shapeMult ?? 1);
+    shapeAcc = sd * cv(SHAPE_CURVE, club.id, 8) * (opts.shapeMult ?? 1);
     const T = (vz + Math.sqrt(vz * vz + 2 * GRAVITY * z0)) / GRAVITY;
-    angle += Math.asin(Math.max(-0.5, Math.min(0.5, (-0.5 * sd * (SHAPE_CURVE[club.id] ?? 8) * T) / vh)));
+    angle += Math.asin(Math.max(-0.5, Math.min(0.5, (-0.5 * sd * cv(SHAPE_CURVE, club.id, 8) * T) / vh)));
   }
   return {
     vx: Math.cos(angle) * vh, vy: Math.sin(angle) * vh, vz,
-    z0, surf, lie, fx, shapeAcc, shapeDir: sd, shapeSpin: sh.spin * tj.spin, shapeRoll: sh.roll * tj.roll,
+    z0, surf, lie, fx, shapeAcc, shapeDir: sd, shapeSpin: sh.spin, shapeRoll: sh.roll, sf,
   };
 }
 
@@ -564,8 +610,9 @@ export function predictLanding(hole, start, clubId, angle, power, opts = {}) {
   let x = start.x, y = start.y, z = z0, vx = L.vx, vy = L.vy, v = vz, T = 0;
   while (T < MAX_SIM_T) {
     T += dt;
-    if (L.shapeAcc) { const hv = Math.hypot(vx, vy) || 1, px = -vy / hv, py = vx / hv; vx += px * L.shapeAcc * dt; vy += py * L.shapeAcc * dt; }
-    if (!opts.calm) { const a = shapeWind(windAccel(windAt(hole, t0 + T), vx, vy, v, z), vx, vy, L.shapeDir); vx += a.ax * dt; vy += a.ay * dt; v += a.az * dt; }
+    const la = (L.shapeAcc || 0) + (L.sf?.sideAcc || 0);
+    if (la) { const hv = Math.hypot(vx, vy) || 1, px = -vy / hv, py = vx / hv; vx += px * la * dt; vy += py * la * dt; }
+    if (!opts.calm) { const a = shapeWind(windAccel(windAt(hole, t0 + T), vx, vy, v, z), vx, vy, L.shapeDir), wk = L.sf?.wind ?? 1; vx += a.ax * wk * dt; vy += a.ay * wk * dt; v += a.az * wk * dt; }
     v -= GRAVITY * dt; x += vx * dt; y += vy * dt; z += v * dt;
     if (z <= 0 && v < 0) break;
   }
@@ -586,17 +633,17 @@ export function predictLanding(hole, start, clubId, angle, power, opts = {}) {
 export const SWING = {
   MAX: 1.15,
   ZONES: { perfect: 0.0125, great: 0.034, good: 0.062, miss: 0.105 },
-  CLUBZ: { driver: 0.88, wood: 0.92, iron: 1, wedge: 1.08, chip: 1.15, putter: 1.2 }, // window size by club
+  CLUBZ: { driver: 0.88, wood: 0.92, wood5: 0.94, hybrid3: 0.97, hybrid4: 0.99, iron: 1, wedge: 1.08, gap: 1.09, lob: 1.1, chip: 1.15, putter: 1.2 }, // window size by club
   // legacy names (older clients): PERFECT/GOOD half-widths
   PERFECT: 0.0125, GOOD: 0.062,
   LIE: { rough: 1.3, sand: 1.6, waste: 1.4, beach: 1.4, rock: 1.3 },
-  CURVE: { driver: 16, wood: 14, iron: 11, wedge: 7, chip: 4, putter: 0 },
-  DISTVAR: { driver: 0.018, wood: 0.02, iron: 0.022, wedge: 0.03, chip: 0.055, putter: 0.02 }, // natural carry variation (touch shots vary most)
-  ANGLE: { driver: 1.6, wood: 1.35, iron: 1, wedge: 0.8, chip: 0.6, putter: 0.55 },   // how far a mistimed swing strays (a putt mostly loses pace, not line)
+  CURVE: { driver: 16, wood: 14, wood5: 13, hybrid3: 12, hybrid4: 11.5, iron: 11, wedge: 7, gap: 6.5, lob: 6, chip: 4, putter: 0 },
+  DISTVAR: { driver: 0.018, wood: 0.02, wood5: 0.02, hybrid3: 0.021, hybrid4: 0.021, iron: 0.022, wedge: 0.03, gap: 0.033, lob: 0.038, chip: 0.055, putter: 0.02 }, // natural carry variation (touch shots vary most)
+  ANGLE: { driver: 1.6, wood: 1.35, wood5: 1.25, hybrid3: 1.12, hybrid4: 1.06, iron: 1, wedge: 0.8, gap: 0.78, lob: 0.78, chip: 0.6, putter: 0.55 },   // how far a mistimed swing strays (a putt mostly loses pace, not line)
 };
 export const GRADES = ['perfect', 'great', 'good', 'early', 'late', 'poor'];
 export function swingZones(clubId = 'iron') {
-  const k = SWING.CLUBZ[clubId] ?? 1, Z = SWING.ZONES;
+  const k = cv(SWING.CLUBZ, clubId, 1), Z = SWING.ZONES;
   return { perfect: Z.perfect * k, great: Z.great * k, good: Z.good * k, miss: Z.miss * k };
 }
 export function swingGrade(pos, target, clubId = 'iron') {
@@ -615,7 +662,7 @@ export function swingEffect(clubId, pos, target, dir = 1, lie = 'fairway', opts 
   const off = pos - target, a = Math.abs(off), Z = swingZones(clubId);
   const grade = swingGrade(pos, target, clubId);
   const pen = typeof lie === 'object' && lie ? lie.pen || 1 : SWING.LIE[lie] || 1;
-  const K = SWING.ANGLE[clubId] ?? 1, side = dir < 0 ? -1 : 1, putt = clubId === 'putter';
+  const K = cv(SWING.ANGLE, clubId, 1), side = dir < 0 ? -1 : 1, putt = clubId === 'putter';
   const ramp = (v, a0, a1) => Math.max(0, Math.min(1, (v - a0) / (a1 - a0)));
   let power = target, angleDeg = 0, curve = 0, rollMult = 1, spin = 1, scatter = 1;
   const flags = [];
@@ -660,7 +707,7 @@ export function swingEffect(clubId, pos, target, dir = 1, lie = 'fairway', opts 
 // FAR a lot.
 export const AIMDIR = {
   PURE: 0.028, CENTER: 0.12, SLIGHT: 0.42,
-  MAX: { driver: 10, wood: 8.5, iron: 6.5, wedge: 5, chip: 4, putter: 4.5 }, // degrees at the far edge
+  MAX: { driver: 10, wood: 8.5, wood5: 8, hybrid3: 7.3, hybrid4: 7, iron: 6.5, wedge: 5, gap: 5, lob: 5, chip: 4, putter: 4.5 }, // degrees at the far edge
 };
 export function aimDirGrade(d) {
   const a = Math.abs(d);
@@ -671,7 +718,7 @@ export function aimDirGrade(d) {
 }
 export function aimDirEffect(clubId, d, opts = {}) {
   d = Math.max(-1, Math.min(1, Number(d) || 0));
-  const a = Math.abs(d), M = AIMDIR.MAX[clubId] ?? 6;
+  const a = Math.abs(d), M = cv(AIMDIR.MAX, clubId, 6);
   if (a <= AIMDIR.PURE || opts.laser) return { angleDeg: 0, grade: opts.laser ? 'pure' : aimDirGrade(d), d };
   if (a <= AIMDIR.CENTER) return { angleDeg: Math.sign(d) * ((a - AIMDIR.PURE) / (AIMDIR.CENTER - AIMDIR.PURE)) * 0.09 * M, grade: 'center', d };
   const k = Math.pow((a - AIMDIR.CENTER) / (1 - AIMDIR.CENTER), 1.2);
@@ -697,8 +744,8 @@ export function simulateShot(hole, start, shot, opts = {}) {
   // natural variation is added (larger from bad lies and bad strikes). Older/bot shots: the classic spray.
   let errStd, distStd;
   if (opts.scatter !== undefined) {
-    errStd = fx.disp * (SWING.ANGLE[club.id] ?? 1) * opts.scatter * 0.6;
-    distStd = ((SWING.DISTVAR[club.id] ?? 0.02) + (club.id === 'putter' ? 0 : fx.var)) * Math.sqrt(opts.scatter);
+    errStd = fx.disp * cv(SWING.ANGLE, club.id, 1) * opts.scatter * 0.6;
+    distStd = (cv(SWING.DISTVAR, club.id, 0.02) + (club.id === 'putter' ? 0 : fx.var)) * Math.sqrt(opts.scatter);
   } else {
     errStd = (club.err * power * power + (club.id === 'putter' ? 0.15 : 1) * (sdef.err || 0)) * 0.6;
     distStd = club.id === 'putter' ? 0 : fx.var;
@@ -708,12 +755,13 @@ export function simulateShot(hole, start, shot, opts = {}) {
   if (distStd) power *= 1 + Math.max(-2.2, Math.min(2.2, gauss(rng))) * distStd;
   const sideDeg = opts.noLieAngle ? 0 : fx.angle * (opts.hand === 'L' ? -1 : 1); // sidehill lie: below feet → push, above → pull (mirrored for lefties)
   const angle = shot.angle + ((errDeg + (opts.angleDeg || 0) + sideDeg) * Math.PI) / 180;
-  const curveA = (opts.curve || 0) * (SWING.CURVE[club.id] ?? 10); // sideways yd/s² while airborne
+  const curveA = (opts.curve || 0) * cv(SWING.CURVE, club.id, 10); // sideways yd/s² while airborne
   const rollMult0 = (opts.rollMult || 1) * (club.id === 'putter' ? 1 : fx.roll);
 
   const L = launch(hole, start, club, angle, power, { ...opts, lie });
-  const shapeA = L.shapeAcc || 0, shapeD = L.shapeDir || 0;
-  const rollMult = rollMult0 * (L.shapeRoll || 1);
+  const shapeA = L.shapeAcc || 0, shapeD = L.shapeDir || 0, sf = L.sf || NO_SPIN; // putts: no player spin
+  const rollMult = rollMult0 * (L.shapeRoll || 1) * sf.roll;
+  const sideA = sf.sideAcc; // player sidespin: bends the ball away from its start line (no start-line correction, unlike a draw/fade)
   const b = { x: start.x, y: start.y, z: L.z0, vx: L.vx, vy: L.vy, vz: L.vz };
   let mode = club.id === 'putter' ? 'roll' : 'air';
   const t0 = opts.t0 || 0;
@@ -723,7 +771,7 @@ export function simulateShot(hole, start, shot, opts = {}) {
   const capture = hole.mini ? 13 : Math.sqrt(2 * surfRoll(hole, surfaceAt(hole, hole.pin.x, hole.pin.y)) * 2.6); // ≈ a centred putt that would finish ~2 yd (6–7 ft) past the hole still drops
   const isPutt = club.id === 'putter';
   // green-landing inputs: backspin (club × strike × lie) and how firm this course's greens are
-  const spin = (SPIN[club.id] ?? 0.4) * fx.spin * (opts.spinMult || 1) * (L.shapeSpin || 1);
+  const spin = cv(SPIN, club.id, 0.4) * fx.spin * (opts.spinMult || 1) * (L.shapeSpin || 1);
   let spinLeft = spin;                           // backspin is mostly used up by the first bite
   const cond = hole.cond || {};
   const firm = cond.firm ?? hole.greenFirm ?? GREEN_FIRM[hole.theme] ?? 1;
@@ -786,13 +834,13 @@ export function simulateShot(hole, start, shot, opts = {}) {
     if (padCool > 0) padCool -= SIM_DT;
 
     if (mode === 'air') {
-      if (curveA || shapeA) { // hook/slice + shot shape: push sideways relative to the direction of travel (+ = right)
-        const hv = Math.hypot(b.vx, b.vy) || 1, px = -b.vy / hv, py = b.vx / hv, la = curveA + (landing ? 0 : shapeA);
+      if (curveA || shapeA || sideA) { // hook/slice + shot shape + sidespin: push sideways relative to the direction of travel (+ = right)
+        const hv = Math.hypot(b.vx, b.vy) || 1, px = -b.vy / hv, py = b.vx / hv, la = curveA + (landing ? 0 : shapeA + sideA);
         b.vx += px * la * SIM_DT; b.vy += py * la * SIM_DT;
       }
       if (b.z > apex) apex = b.z;
-      const wa = shapeWind(windAccel(windAt(hole, t0 + t), b.vx, b.vy, b.vz, b.z), b.vx, b.vy, shapeD); // gusts keep changing while the ball flies
-      b.vx += wa.ax * SIM_DT; b.vy += wa.ay * SIM_DT; b.vz += (wa.az - GRAVITY) * SIM_DT;
+      const wa = shapeWind(windAccel(windAt(hole, t0 + t), b.vx, b.vy, b.vz, b.z), b.vx, b.vy, shapeD), wk = landing ? 1 : sf.wind; // gusts keep changing while the ball flies
+      b.vx += wa.ax * wk * SIM_DT; b.vy += wa.ay * wk * SIM_DT; b.vz += (wa.az * wk - GRAVITY) * SIM_DT;
       b.x += b.vx * SIM_DT; b.y += b.vy * SIM_DT; b.z += b.vz * SIM_DT;
       obstacles();
       if (b.z <= 0) {
@@ -801,7 +849,7 @@ export function simulateShot(hole, start, shot, opts = {}) {
         const s = SURF[sId];
         if (!landing) {
           landing = { x: r2(b.x), y: r2(b.y), surf: sId };
-          if (shapeD && !isPutt) { const a = shapeD * 0.09, c = Math.cos(a), sn = Math.sin(a), vx = b.vx * c - b.vy * sn; b.vy = b.vx * sn + b.vy * c; b.vx = vx; } // the shape keeps working after it lands
+          if ((shapeD || sf.kick) && !isPutt) { const a = shapeD * 0.09 + sf.kick, c = Math.cos(a), sn = Math.sin(a), vx = b.vx * c - b.vy * sn; b.vy = b.vx * sn + b.vy * c; b.vx = vx; } // the shape / sidespin keeps working after it lands
         }
         if (s.hazard) { result = s.hazard; ev(s.hazard === 'water' ? 'splash' : 'oob'); break; }
         const hs = Math.hypot(b.vx, b.vy);
@@ -820,8 +868,9 @@ export function simulateShot(hole, start, shot, opts = {}) {
           const feff = firm * (1 - 0.3 * moist);       // wet greens play softer
           const wl = windAt(hole, t0 + t), head = -(wl.x * ux + wl.y * uy); // into-wind shots land steeper & spin more
           const hgt = Math.max(0.4, Math.min(1.5, apex / 18));
-          const grab = Math.max(0, Math.min(1.5, (spinLeft * (0.4 + 0.9 * sinA) * (0.75 + 0.3 * hgt) * (1 + 0.35 * moist) * (1 + 0.01 * head)) / feff));
-          let keep = s.keep * (1 - 0.55 * sinA) * Math.pow(feff, 0.7) * (1 - 0.5 * Math.min(1, grab)) * (1 + 0.08 * along) * Math.pow(greenFast, 0.35) * (RELEASE[club.id] ?? 1) * (1 + 0.1 * n1) * rollMult;
+          let grab = Math.max(0, Math.min(1.5, (spinLeft * (0.4 + 0.9 * sinA) * (0.75 + 0.3 * hgt) * (1 + 0.35 * moist) * (1 + 0.01 * head)) / feff));
+          if (sf.grab !== 1) grab = Math.max(0, Math.min(2.4, grab * sf.grab)); // the player's own back / topspin
+          let keep = s.keep * (1 - 0.55 * sinA) * Math.pow(feff, 0.7) * (1 - 0.5 * Math.min(1, grab)) * (1 + 0.08 * along) * Math.pow(greenFast, 0.35) * cv(RELEASE, club.id, 1) * (1 + 0.1 * n1) * rollMult;
           let bounce = s.bounce * feff * (1 + 0.12 * n3) * (1 - 0.35 * Math.min(1, grab)) * (1 - 0.05 * along) * (0.8 + 0.4 * (1 - sinA));
           const kick = (0.06 * cross + 0.03 * n3) * Math.min(1, hs / 25);
           let kind = null;

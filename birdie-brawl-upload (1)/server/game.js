@@ -1,6 +1,6 @@
 // Birdie Brawl — authoritative room & match logic.
 import crypto from 'node:crypto';
-import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF, swingEffect, aimDirEffect, windLevel, lieInfo, lieEffect, SHAPES, TRAJ } from '../shared/physics.js';
+import { simulateShot, CLUBS, mulberry32, surfaceAt, SURF, swingEffect, aimDirEffect, windLevel, lieInfo, lieEffect, SHAPES, clampSpin } from '../shared/physics.js';
 import { getHole, getCTPHole, getDriveHole, COURSES, MODES, FULL_COURSES, greenDecelFor } from '../shared/courses.js';
 import { records } from './records.js';
 import { Cup } from './cup.js';
@@ -50,7 +50,7 @@ export class Room {
     this.players = new Map();
     this.order = [];
     this.hostId = null;
-    this.settings = { mode: 'classic', course: 'tropical', holes: 9, view: '2d' };
+    this.settings = { mode: 'classic', course: 'tropical', holes: 9 };
     this.phase = 'lobby';
     this.holes = [];
     this.holeIdx = -1;
@@ -216,28 +216,12 @@ export class Room {
     let holes = Number(s.holes);
     if (!MODES[mode].holes.includes(holes)) holes = MODES[mode].holes.includes(this.settings.holes) ? this.settings.holes : MODES[mode].def;
     const cupFormat = CUP_PRESETS[s.cupFormat] ? s.cupFormat : this.settings.cupFormat || 'full';
-    // presentation for the WHOLE room, chosen by the host only (server-authoritative; locked once a round starts)
-    const view = s.view === '3d' || s.view === '2d' ? s.view : this.settings.view || '2d';
-    this.settings = { mode, course, holes, cupFormat, view };
+    this.settings = { mode, course, holes, cupFormat };
     // test hook: fixed list of formats (only in fast/test mode)
     if (FAST && Array.isArray(s.formats)) this.settings.formats = s.formats.filter((f) => CUP_FORMATS[f]);
     if (FAST && s.noDraft) this.settings.noDraft = true;
+    if (FAST && s.noClinch) this.settings.noClinch = true; // test hook: play every round even once the Cup is decided
     this.broadcastState();
-  }
-
-  // a player whose device struggles with 3D can ASK the host to switch the lobby to 2D (lobby only)
-  requestView(pid, view) {
-    const p = this.players.get(pid);
-    if (!p) return 'Not in this room.';
-    if (this.phase !== 'lobby') return 'The view is locked for this round.';
-    if (pid === this.hostId) return 'You are the host — just pick the view.';
-    if (view !== '2d' || this.settings.view === '2d') return null;
-    if (p._viewReqAt && now() - p._viewReqAt < 15_000) return 'Request already sent.';
-    p._viewReqAt = now();
-    this.sysChat(`📱 ${p.name} asks the host to switch to Classic 2D (3D isn't running smoothly on their device).`);
-    const host = this.players.get(this.hostId);
-    if (host?.socketId) this.io.to(host.socketId).emit('view:request', { pid, name: p.name, view });
-    return null;
   }
 
   startGame(pid) {
@@ -387,11 +371,11 @@ export class Room {
     if (!CLUBS[club]) return 'Bad club.';
     const h = this.hole;
     if (h.mini) club = 'putter';
-    if (h.drive && club !== 'driver' && club !== 'wood') club = 'driver';
+    if (h.drive && club !== 'driver' && club !== 'wood' && club !== 'wood5') club = 'driver';
 
     const opts = { t0: (t - this.holeStart) / 1000, rng: this.rng, isTee: p.ball.strokes === 0, plugged: !!p.ball.plugged,
       shape: club !== 'putter' && SHAPES[data.shape] ? data.shape : 'straight', hand: data.hand === 'L' ? 'L' : 'R',
-      traj: TRAJ[data.traj] && club !== 'putter' && club !== 'chip' ? data.traj : 'normal' };
+      spin: clampSpin(club, data.spin && typeof data.spin === 'object' ? data.spin : null) }; // player spin, held to the club's limits
     // read the lie (surface, rough depth, bunker type, plugged, slope under the ball) for this shot's line
     const lie = lieInfo(h, { x: p.ball.x, y: p.ball.y }, angle, { isTee: opts.isTee, plugged: opts.plugged, hand: opts.hand });
     opts.lieInfo = lie;
@@ -414,7 +398,7 @@ export class Room {
       opts.angleDeg = m.angleDeg * hs + ad.angleDeg; opts.curve = m.curve * hs; opts.rollMult = m.rollMult; opts.shapeMult = m.shapeMult;
       opts.spinMult = m.spin; opts.scatter = this.exact ? 0 : m.scatter; // small natural variation, scaled by strike & lie
       shotPower = Math.min(1, m.power);
-      meter = { grade: m.grade, pp: m.pp, perfect: m.grade === 'perfect', power: Math.round(Math.min(1.15, Math.max(0, pos)) * 100), laser, dir: ad.grade, dirDeg: r1(ad.angleDeg), flags: m.flags, off: m.off, hook: (dir < 0) !== (opts.hand === 'L'), shape: opts.shape, hand: opts.hand, traj: opts.traj };
+      meter = { grade: m.grade, pp: m.pp, perfect: m.grade === 'perfect', power: Math.round(Math.min(1.15, Math.max(0, pos)) * 100), laser, dir: ad.grade, dirDeg: r1(ad.angleDeg), flags: m.flags, off: m.off, hook: (dir < 0) !== (opts.hand === 'L'), shape: opts.shape, hand: opts.hand, spin: opts.spin };
     }
     const start = { x: p.ball.x, y: p.ball.y };
     p.prev = { x: p.ball.x, y: p.ball.y, strokes: p.ball.strokes, lie: p.ball.lie, plugged: p.ball.plugged };
@@ -439,7 +423,7 @@ export class Room {
     const fin = sim.end;
     if (sim.result === 'splash' || sim.result === 'water') this.matchStats.splashes[pid] = (this.matchStats.splashes[pid] || 0) + 1;
     if (sim.events.some((e) => e.type === 'tree')) this.matchStats.trees[pid] = (this.matchStats.trees[pid] || 0) + 1;
-    if (opts.isTee && sim.result === 'rest' && (club === 'driver' || club === 'wood') && (h.par >= 4 || h.drive)) {
+    if (opts.isTee && sim.result === 'rest' && (club === 'driver' || club === 'wood' || club === 'wood5') && (h.par >= 4 || h.drive)) {
       const yd = h.drive ? Math.max(0, h.tee.y - fin.y) : Math.hypot(fin.x - h.tee.x, fin.y - h.tee.y);
       const okLie = !SURF[sim.endSurf]?.hazard;
       if (okLie) {
@@ -516,6 +500,8 @@ export class Room {
     this.clearTimers();
     if (this.cup) {
       const r = this.cup.endHole();
+      const c = this.cup.clinchCheck(); // decided mid-round? stop right here
+      if (c) return this.cup.clinch(c);
       this.phase = 'holeEnd';
       this.emit('hole:end', { cup: true, holeIdx: this.holeIdx, ...r, points: this.cup.points, next: now() + HOLE_END_MS });
       this.broadcastState();

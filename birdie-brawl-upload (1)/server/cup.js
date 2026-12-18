@@ -19,6 +19,8 @@ const NAME_MS = FAST ? 1_500 : 50_000;    // naming the teams
 const cleanName = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24);
 
 const require0 = (n) => crypto.randomInt(n);
+// Snake draft: Red, Blue, Blue, Red, Red, Blue, Blue, Red… (the order reverses after every pair of picks)
+export const snakeSide = (n) => ['R', 'B', 'B', 'R'][n % 4];
 const shuffle = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const key = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const other = (s) => (s === 'R' ? 'B' : 'R');
@@ -53,7 +55,7 @@ export class Cup {
 
   // ---------- captains & team draft ----------
   // Two captains are drawn at random (crypto RNG, never the same person). Red picks first, then the
-  // captains alternate until everyone is on a team (teams end up equal, or one apart). Then each captain
+  // captains pick in snake order (R, B, B, R, R, B…) until everyone is on a team (teams end up equal, or one apart). Then each captain
   // names their team and the Cup begins. The server checks every pick; only the captain on the clock
   // can pick, only from players still available.
   beginDraft() {
@@ -114,7 +116,7 @@ export class Cup {
     const p = room.players.get(target); if (p) { p.team = side; p.spectator = false; }
     const pick = { n: d.picks.length + 1, team: side, pid: target, by: by || d.captains[side], auto, host, round: Math.floor(d.picks.length / 2) + 1 };
     d.picks.push(pick);
-    d.turn = side === 'R' ? 'B' : 'R';
+    d.turn = snakeSide(d.picks.length);
     d.graceUsed = false;
     room.sysChat(`📋 Pick #${pick.n}: ${TEAMS[side].emoji} ${this.tn(side)}${auto ? ' (auto-pick)' : ''} → ${p?.name || '?'}${host ? ' (picked by the host)' : ''}`);
     if (!d.pool.length) { clearTimeout(this._pickTimer); room.emit('cup:draft', { type: 'pick', pick, draft: this.publicDraft() }); return this.beginNaming(); }
@@ -198,7 +200,7 @@ export class Cup {
   }
   publicDraft() {
     const d = this.draft; if (!d) return null;
-    return { stage: d.stage, captains: d.captains, pool: d.pool, picks: d.picks, turn: d.turn, deadline: d.deadline, names: { R: this.tn('R'), B: this.tn('B') }, confirmed: d.confirmed, teams: this.teams, grace: d.graceUsed };
+    return { stage: d.stage, captains: d.captains, pool: d.pool, picks: d.picks, turn: d.turn, order: Array.from({ length: d.pool.length }, (_, i) => snakeSide(d.picks.length + i)), deadline: d.deadline, names: { R: this.tn('R'), B: this.tn('B') }, confirmed: d.confirmed, teams: this.teams, grace: d.graceUsed };
   }
 
   // ---------- setup ----------
@@ -368,7 +370,7 @@ export class Cup {
     }
     room.phase = 'playing';
     this.sub = 'playing';
-    const limit = fmt.ctp || fmt.drive ? 45_000 : hole.mini ? 150_000 : fmt.scramble || fmt.shared ? 300_000 : 240_000;
+    const limit = (FAST && room.debugLimit) || (fmt.ctp || fmt.drive ? 45_000 : hole.mini ? 150_000 : fmt.scramble || fmt.shared ? 300_000 : 240_000);
     room.beginHole(hole, rd.holeIdx, rd.holes.length, limit, { cup: true, round: this.roundIdx, format: rd.format });
     // start shot clocks only after beginHole (it clears the room's timers)
     for (const b of sharedBalls) this.startTurnClock(b, room.startAt - Date.now());
@@ -595,19 +597,69 @@ export class Cup {
     return { results, last, matches: rd.matches.map((m) => this.publicMatch(m)) };
   }
 
+  // a finished match's point(s) for the team total and each golfer's record
+  creditMatch(m, pts) {
+    const give = m.result === 'H' ? { R: 0.5, B: 0.5 } : { [m.result]: 1, [other(m.result)]: 0 };
+    pts.R += give.R; pts.B += give.B;
+    for (const side of ['R', 'B']) for (const pid of side === 'R' ? m.red : m.blue) {
+      const s = this.stats.get(pid); if (!s) continue;
+      s.played++; s.points += give[side];
+      if (m.result === 'H') s.halved++; else if (m.result === side) s.won++; else s.lost++;
+    }
+  }
+
+  // ---------- clinching: stop as soon as the trailing team can no longer catch up ----------
+  // Most matches a round can hold with the current teams (the bigger side rests golfers, so it's the smaller side that counts).
+  maxMatches(format) {
+    const k = Math.min(this.teams.R.length, this.teams.B.length), t = CUP_FORMATS[format].type;
+    return t === 'team' ? 1 : t === 'singles' ? k : Math.ceil(k / 2);
+  }
+  // Points each team is already sure of (banked + matches already decided in the live round), and the
+  // most points still available (every undecided match in this round + every match of every round to come).
+  // A team has won when its sure points beat the other team's sure points plus everything still available —
+  // a lead the other side can only TIE is not enough, because a tie goes to the playoff.
+  clinchCheck() {
+    if (this.playoff || this.winner || this.forceTie || !this.rounds.length || (FAST && this.room.settings.noClinch)) return null;
+    const sure = { R: this.points.R, B: this.points.B };
+    let open = 0;
+    const rd = this.round;
+    if (rd && rd.status === 'live') for (const m of rd.matches) {
+      if (m.decided && m.result) { if (m.result === 'H') { sure.R += 0.5; sure.B += 0.5; } else sure[m.result] += 1; } else open++;
+    }
+    for (const r of this.rounds) if (r.idx > this.roundIdx && !CUP_FORMATS[r.format].playoff) open += this.maxMatches(r.format);
+    for (const side of ['R', 'B']) if (sure[side] > sure[other(side)] + open) return { side, sure, open };
+    return null;
+  }
+  clinch(c) {
+    const room = this.room, rd = this.round;
+    room.clearTimers();
+    let stopped = 0;
+    if (rd && rd.status === 'live') { // bank the matches that are finished; matches still being played score nothing
+      const pts = { R: 0, B: 0 };
+      for (const m of rd.matches) {
+        if (m.decided && m.result) this.creditMatch(m, pts);
+        else { stopped++; m.decided = true; m.result = null; m.stopped = true; m.status = 'Not finished — Cup decided'; }
+      }
+      this.points.R += pts.R; this.points.B += pts.B;
+      rd.result = pts; rd.status = 'done'; rd.stopped = stopped > 0;
+    }
+    let skipped = 0;
+    for (const r of this.rounds) if (r.idx > this.roundIdx && r.status === 'next') { r.status = 'skipped'; skipped++; }
+    for (const p of room.playersList()) p.ball = null;
+    this.winner = c.side;
+    this.clinched = { open: c.open, stopped, skipped, lead: this.points[c.side] - this.points[other(c.side)] };
+    room.sysChat(`🔒 ${this.tn(c.side)} has clinched ${CUP_NAME}: ${this.tn(other(c.side))} can win at most ${c.open} more point${c.open === 1 ? '' : 's'}, not enough to catch up.`);
+    this.finish();
+    return true;
+  }
+
   endRound() {
     const room = this.room, rd = this.round;
     room.clearTimers();
     const pts = { R: 0, B: 0 };
     for (const m of rd.matches) {
       if (!m.decided) { m.decided = true; m.result = m.up > 0 ? 'R' : m.up < 0 ? 'B' : 'H'; m.status = matchStatus(m, rd.holes.length); }
-      const give = m.result === 'H' ? { R: 0.5, B: 0.5 } : { [m.result]: 1, [other(m.result)]: 0 };
-      pts.R += give.R; pts.B += give.B;
-      for (const side of ['R', 'B']) for (const pid of side === 'R' ? m.red : m.blue) {
-        const s = this.stats.get(pid); if (!s) continue;
-        s.played++; s.points += give[side];
-        if (m.result === 'H') s.halved++; else if (m.result === side) s.won++; else s.lost++;
-      }
+      this.creditMatch(m, pts);
     }
     if (!CUP_FORMATS[rd.format].playoff) { this.points.R += pts.R; this.points.B += pts.B; }
     else if (rd.matches[0].result !== 'H') this.winner = rd.matches[0].result;
@@ -616,6 +668,7 @@ export class Cup {
     this.sub = 'roundEnd';
     room.phase = 'roundEnd';
     for (const p of room.playersList()) p.ball = null;
+    const c = this.clinchCheck(); if (c) return this.clinch(c);
     room.emit('cup:roundEnd', { round: this.publicRound(rd), points: this.points, gained: pts, next: Date.now() + ROUND_END_MS, last: this.roundIdx >= this.rounds.length - 1 && (this.points.R !== this.points.B || this.playoff) });
     room.broadcastState();
     room.later(() => this.nextRound(), ROUND_END_MS);
@@ -641,7 +694,7 @@ export class Cup {
     const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1])[0];
     const sp = top(ms.splashes); if (sp) awards.push({ icon: '🐟', title: 'Fish Whisperer', text: `${room.players.get(sp[0])?.name || '?'} — ${sp[1]} splash${sp[1] > 1 ? 'es' : ''}` });
     const res = {
-      cup: true, at: Date.now(), name: CUP_NAME, settings: room.settings, winner: this.winner, points: this.points, teams: this.teams,
+      cup: true, at: Date.now(), name: CUP_NAME, settings: room.settings, winner: this.winner, points: this.points, teams: this.teams, clinched: this.clinched || null,
       rounds: this.rounds.map((r) => this.publicRound(r)), players, mvp, awards, playoff: this.playoff,
       standings: ranked.map((p, i) => ({ pid: p.id, name: p.name, rank: i + 1, points: p.points, team: p.team, total: 0, toPar: 0, best: 0 })),
     };
@@ -653,14 +706,14 @@ export class Cup {
 
   // ---------- public views ----------
   publicMatch(m) {
-    return { id: m.id, format: m.format, red: m.red, blue: m.blue, up: m.up, thru: m.thru, decided: m.decided, result: m.result, status: m.status || matchStatus(m, this.round?.holes.length || 0), holes: m.holes, alive: m.alive };
+    return { id: m.id, format: m.format, red: m.red, blue: m.blue, up: m.up, thru: m.thru, decided: m.decided, result: m.result, stopped: !!m.stopped, status: m.status || matchStatus(m, this.round?.holes.length || 0), holes: m.holes, alive: m.alive };
   }
   publicRound(r) {
-    return { idx: r.idx, format: r.format, course: r.course, holeCount: r.holes.length, pars: r.holes.map((h) => h.par), status: r.status, result: r.result, holeIdx: r.holeIdx ?? -1, matches: r.matches.map((m) => this.publicMatch(m)), resting: r.resting || [] };
+    return { idx: r.idx, format: r.format, course: r.course, holeCount: r.holes.length, pars: r.holes.map((h) => h.par), status: r.status, result: r.result, stopped: !!r.stopped, holeIdx: r.holeIdx ?? -1, matches: r.matches.map((m) => this.publicMatch(m)), resting: r.resting || [] };
   }
   publicState() {
     return {
-      name: CUP_NAME, teams: this.teams, names: this.names, draft: this.publicDraft(), captains: this.draft?.captains || null, points: this.points, sub: this.sub, roundIdx: this.roundIdx, playoff: this.playoff, winner: this.winner,
+      name: CUP_NAME, teams: this.teams, names: this.names, draft: this.publicDraft(), captains: this.draft?.captains || null, points: this.points, sub: this.sub, roundIdx: this.roundIdx, playoff: this.playoff, winner: this.winner, clinched: this.clinched || null,
       rounds: this.rounds.map((r) => ({ idx: r.idx, format: r.format, course: r.course, status: r.status, result: r.result, holeCount: r.holes.length })),
       round: this.round ? this.publicRound(this.round) : null,
       units: [...this.units.values()].map((u) => ({ id: u.id, members: u.members, strokes: u.strokes, choosing: u.choosing, options: u.choosing ? u.options : null, deadline: u.choosing ? u.chooseDeadline : null, done: u.done })),

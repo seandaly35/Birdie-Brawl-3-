@@ -86,7 +86,7 @@ await test('drafted teams are balanced for 2–8 players (odd sizes one apart); 
       assert.ok((await call(bots[0].s, 'game:start')).ok);
       await Promise.all(bots.map((b) => b.waitFor('cup:teams', 5000)));
       const t = bots[0].teams;
-      assert.equal(t.R.length, Math.ceil(n / 2)); assert.equal(t.B.length, Math.floor(n / 2));
+      assert.ok(Math.abs(t.R.length - t.B.length) <= 1 && t.R.length + t.B.length === n, `even, or one apart (${t.R.length} v ${t.B.length})`);
       assert.equal(new Set([...t.R, ...t.B]).size, n, 'everyone on exactly one team');
       for (const b of bots) assert.deepEqual(b.teams, t, 'every device sees the same draw');
       seen.add(t.R.slice().sort().join());
@@ -97,7 +97,7 @@ await test('drafted teams are balanced for 2–8 players (odd sizes one apart); 
 });
 
 await test('8 players: Full Cup (all 6 formats), partner rotation, match-play points, final + MVP', async () => {
-  const bots = await room(8, { course: 'rotate', holes: 2, cupFormat: 'full' });
+  const bots = await room(8, { course: 'rotate', holes: 2, cupFormat: 'full', noClinch: true }); // every round, even once the Cup is decided
   assert.ok((await call(bots[0].s, 'game:start')).ok);
   await Promise.all(bots.map((b) => b.waitFor('game:end', 240000)));
   const f = bots[0].final;
@@ -137,7 +137,7 @@ await test('8 players: Full Cup (all 6 formats), partner rotation, match-play po
 });
 
 await test('6 players: Chaos formats (Stroke Play, Knockout, Singles) with 3v3 pairings', async () => {
-  const bots = await room(6, { course: 'desert', holes: 2, formats: ['stroke', 'knockout', 'fourball', 'singles'] });
+  const bots = await room(6, { course: 'desert', holes: 2, formats: ['stroke', 'knockout', 'fourball', 'singles'], noClinch: true }); // every round, even once the Cup is decided
   assert.ok((await call(bots[0].s, 'game:start')).ok);
   await Promise.all(bots.map((b) => b.waitFor('game:end', 240000)));
   const f = bots[0].final;
@@ -170,7 +170,7 @@ await test('tied Cup triggers a sudden-death playoff', async () => {
 });
 
 await test('foursomes: shared ball alternates; a dropped partner hands over the turn; reconnect keeps the team', async () => {
-  const bots = await room(4, { course: 'tropical', holes: 3, formats: ['foursomes', 'singles'] });
+  const bots = await room(4, { course: 'tropical', holes: 3, formats: ['foursomes', 'singles'], noClinch: true }); // every round, even once the Cup is decided
   const shooters = [];
   bots[0].s.on('shot', (sh) => { if (sh.shared) shooters.push({ ball: sh.ballId, pid: sh.pid, turn: sh.turn }); });
   assert.ok((await call(bots[0].s, 'game:start')).ok);
@@ -218,7 +218,7 @@ await test('team chat reaches only teammates', async () => {
 });
 
 await test('stress: golfers keep dropping and rejoining through every format — server stays up, Cup finishes', async () => {
-  const bots = await room(6, { course: 'rotate', holes: 2, cupFormat: 'full' });
+  const bots = await room(6, { course: 'rotate', holes: 2, cupFormat: 'full', noClinch: true }); // every round, even once the Cup is decided
   assert.ok((await call(bots[0].s, 'game:start')).ok);
   const code = bots[0].code;
   let flips = 0, stop = false;
@@ -245,7 +245,7 @@ await test('stress: golfers keep dropping and rejoining through every format —
 });
 
 await test('shot clock: an idle teammate never stalls Foursomes or Scramble', async () => {
-  const bots = await room(4, { course: 'tropical', holes: 1, formats: ['foursomes', 'scramble'] });
+  const bots = await room(4, { course: 'tropical', holes: 1, formats: ['foursomes', 'scramble'], noClinch: true }); // every round, even once the Cup is decided
   assert.ok((await call(bots[0].s, 'game:start')).ok);
   await bots[0].waitFor('cup:teams', 5000);
   const idle = bots[1];
