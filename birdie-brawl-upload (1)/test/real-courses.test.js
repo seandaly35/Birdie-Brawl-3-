@@ -30,6 +30,57 @@ const CARDS = {
     names: ['Burn', 'Dyke', 'Cartgate (Out)', 'Ginger Beer', "Hole O'Cross (Out)", 'Heathery (Out)', 'High (Out)', 'Short', 'End', 'Bobby Jones', 'High (In)', 'Heathery (In)', "Hole O'Cross (In)", 'Long', 'Cartgate (In)', 'Corner of the Dyke', 'Road', 'Tom Morris'],
   },
 };
+Object.assign(CARDS, {
+  r_scottsdale: { // TPC Scottsdale Stadium, tournament card
+    par: [4, 4, 5, 3, 4, 4, 3, 4, 4, 4, 4, 3, 5, 4, 5, 3, 4, 4],
+    yds: [403, 442, 558, 183, 470, 432, 215, 475, 453, 428, 472, 192, 558, 490, 553, 163, 332, 442], total: 7261,
+  },
+  r_torrey: { // Torrey Pines South, tournament card
+    par: [4, 4, 3, 4, 4, 5, 4, 3, 5, 4, 3, 4, 5, 4, 4, 3, 4, 5],
+    yds: [451, 389, 201, 490, 454, 564, 462, 177, 615, 454, 225, 505, 621, 437, 480, 227, 443, 570], total: 7765,
+  },
+  r_bethpage: { // Bethpage Black, championship tees
+    par: [4, 4, 3, 5, 4, 4, 4, 3, 4, 4, 4, 4, 5, 3, 4, 4, 3, 4],
+    yds: [430, 389, 230, 517, 478, 408, 553, 210, 460, 502, 435, 501, 608, 161, 478, 490, 207, 411], total: 7468,
+  },
+  r_pinehurst: { // Pinehurst No. 2, 2024 U.S. Open card
+    par: [4, 4, 4, 4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 4, 3, 4, 3, 4],
+    yds: [395, 500, 387, 528, 588, 216, 426, 492, 184, 617, 483, 484, 382, 472, 197, 530, 207, 448], total: 7536,
+  },
+  r_riviera: { // Riviera, tournament card
+    par: [5, 4, 4, 3, 4, 3, 4, 4, 4, 4, 5, 4, 4, 3, 4, 3, 5, 4],
+    yds: [503, 471, 434, 236, 434, 199, 408, 433, 458, 315, 583, 479, 459, 192, 487, 166, 590, 475], total: 7322,
+  },
+  r_quailhollow: { // Quail Hollow, 2025 PGA Championship card
+    par: [4, 4, 4, 3, 4, 3, 5, 4, 4, 5, 4, 4, 3, 4, 5, 4, 3, 4],
+    yds: [505, 452, 483, 184, 449, 249, 546, 346, 530, 592, 462, 456, 205, 344, 577, 529, 223, 494], total: 7626,
+  },
+  r_harbourtown: { // Harbour Town, tournament card
+    par: [4, 5, 4, 3, 5, 4, 3, 4, 4, 4, 4, 4, 4, 3, 5, 4, 3, 4],
+    yds: [422, 550, 469, 200, 570, 419, 195, 473, 341, 451, 436, 430, 373, 192, 588, 434, 198, 472], total: 7213,
+  },
+  r_tpcboston: { // TPC Boston, 2020 tournament card
+    par: [4, 5, 3, 4, 4, 4, 5, 3, 4, 4, 3, 4, 4, 4, 4, 3, 4, 5],
+    yds: [365, 542, 208, 298, 466, 465, 600, 213, 472, 425, 231, 510, 447, 516, 421, 187, 412, 530], total: 7308,
+  },
+  r_valhalla: { // Valhalla, 2024 PGA Championship card
+    par: [4, 4, 3, 4, 4, 4, 5, 3, 4, 5, 3, 4, 4, 3, 4, 4, 4, 5],
+    yds: [484, 500, 208, 372, 463, 495, 597, 190, 415, 590, 211, 494, 351, 254, 435, 508, 472, 570], total: 7609,
+  },
+  r_oakmont: { // Oakmont, 2025 U.S. Open card
+    par: [4, 4, 4, 5, 4, 3, 4, 3, 4, 4, 4, 5, 3, 4, 4, 3, 4, 4],
+    yds: [488, 346, 462, 611, 408, 200, 485, 289, 472, 462, 379, 652, 182, 379, 507, 236, 312, 502], total: 7372,
+  },
+  r_wingedfoot: { // Winged Foot West, 2020 U.S. Open card
+    par: [4, 4, 3, 4, 4, 4, 3, 4, 5, 3, 4, 5, 3, 4, 4, 4, 4, 4],
+    yds: [451, 484, 243, 467, 502, 321, 162, 490, 565, 214, 396, 615, 212, 458, 426, 498, 504, 469], total: 7477,
+  },
+  r_congressional: { // Congressional Blue, 2025 Senior PGA card
+    par: [4, 3, 4, 4, 4, 5, 3, 4, 5, 3, 5, 4, 3, 4, 4, 5, 4, 4],
+    yds: [395, 219, 440, 465, 385, 538, 174, 370, 615, 150, 540, 405, 179, 415, 440, 555, 430, 437], total: 7152,
+  },
+});
+CARDS.r_wingedfoot.names = ['Genesis', 'Elm', 'Pinnacle', 'Sound View', 'Long Lane', 'El', 'Babe-in-the-Woods', 'Arena', 'Meadow', 'Pulpit', 'Billabong', 'Cape', 'High Noon', 'Shore', 'Pyramids', 'Hells Bells', 'Well-Well', 'Revelations'];
 CARDS.r_augusta.names = ['Tea Olive', 'Pink Dogwood', 'Flowering Peach', 'Flowering Crab Apple', 'Magnolia', 'Juniper', 'Pampas', 'Yellow Jasmine', 'Carolina Cherry', 'Camellia', 'White Dogwood', 'Golden Bell', 'Azalea', 'Chinese Fir', 'Firethorn', 'Redbud', 'Nandina', 'Holly'];
 
 // ---------- helpers ----------
@@ -49,7 +100,7 @@ function alongLine(h, d0, d1, off = 0) {
   return out;
 }
 const greens = (h) => h.shapes.filter((s) => s.green);
-const scen = (h, k) => h.scenery.filter((s) => s.kind === k);
+const scen = (h, k) => h.scenery.filter((s) => s.kind === k && !s.nb); // own scenery only (not the neighbouring holes' flags)
 
 // ---------- 1. scorecards ----------
 await test('every real course: 18 holes, routing order, par & yardage match the published scorecard', () => {
@@ -65,7 +116,7 @@ await test('every real course: 18 holes, routing order, par & yardage match the 
       if (card.names) assert.equal(h.name, card.names[i], `${id} #${i + 1} name`);
       par += h.par; yds += h.yards; if (i < 9) out += h.yards;
     }
-    assert.equal(par, 72, `${id} par 72`); assert.equal(par, c.par);
+    assert.equal(par, card.par.reduce((a, b) => a + b, 0), `${id} par`); assert.equal(par, c.par);
     assert.equal(yds, card.total, `${id} total yards`); assert.equal(yds, c.yards);
     if (card.out) { assert.equal(out, card.out, `${id} out`); assert.equal(yds - out, card.inn, `${id} in`); }
   }
@@ -157,8 +208,48 @@ await test('St Andrews-based: double greens, Swilcan Burn & bridge, Road Hole bu
   assert.ok(O(5).shapes.filter((s) => s.s === 'pot').length >= 4, 'Spectacles & pots on 5');
 });
 
+await test('PGA Tour additions: signature features of the 12 new layouts', () => {
+  const H = (id, n) => getHole(id, n - 1);
+  // TPC Scottsdale: stadium 16th, water by 15 & 17 greens, lake left on 18, desert waste
+  assert.ok(scen(H('r_scottsdale', 16), 'grandstand').length >= 4, 'stadium around 16');
+  assert.ok(alongLine(H('r_scottsdale', 15), 480, 540, -20).has('water'), 'water left of 15 green');
+  assert.equal(around(H('r_scottsdale', 17), 270, 20), 'water', 'lake left of the 17th green');
+  assert.ok(alongLine(H('r_scottsdale', 18), 160, 300, -40).has('water'), 'lake left of the 18th drive');
+  assert.ok(alongLine(H('r_scottsdale', 1), 100, 300, 50).has('waste'), 'desert beyond the rough');
+  // Torrey South: Pacific left of 4, pond guarding 18
+  assert.ok(alongLine(H('r_torrey', 4), 100, 450, -60).has('water'), 'ocean beyond the cliff on 4');
+  assert.ok(alongLine(H('r_torrey', 18), 530, 560, -14).has('water'), 'pond front-left of 18');
+  // Bethpage Black: cross bunkers on 4, hourglass 17th green
+  assert.ok(alongLine(H('r_bethpage', 4), 370, 420).has('sand'), 'cross bunker on 4');
+  assert.equal(greens(H('r_bethpage', 17)).length, 2, 'hourglass 17th');
+  // Pinehurst No. 2: crowned greens on every hole, sandy waste off the fairways
+  for (let n = 1; n <= 18; n++) assert.ok(H('r_pinehurst', n).relief.f.some((f) => f[0] === 'b'), `crowned green ${n}`);
+  assert.ok(alongLine(H('r_pinehurst', 2), 100, 400, 30).has('native'), 'sandy wiregrass waste');
+  // Riviera: bunker in the 6th green, split 8th fairway, barranca on 12
+  assert.equal(around(H('r_riviera', 6), 0, 5), 'sand', 'bunker inside the 6th green');
+  assert.ok(alongLine(H('r_riviera', 8), 100, 300, -16).has('fairway') && alongLine(H('r_riviera', 8), 100, 300, 16).has('fairway') && alongLine(H('r_riviera', 8), 100, 300, -4).has('waste'), 'split 8th');
+  assert.ok(alongLine(H('r_riviera', 12), 440, 450).has('waste'), 'barranca in front of 12');
+  // Quail Hollow: Green Mile water
+  assert.ok(alongLine(H('r_quailhollow', 17), 80, 180).has('water'), '17 carries the lake');
+  assert.ok(alongLine(H('r_quailhollow', 18), 50, 450, -22).has('water'), 'creek left of 18');
+  assert.ok(alongLine(H('r_quailhollow', 16), 430, 520, -40).has('water'), 'lake left of 16');
+  // Harbour Town: lighthouse & Calibogue Sound on 18
+  assert.ok(scen(H('r_harbourtown', 18), 'lighthouse').length === 1, 'lighthouse behind 18');
+  assert.ok(alongLine(H('r_harbourtown', 18), 50, 450, -50).has('water'), 'sound left of 18');
+  // TPC Boston: water-carry 16th, drivable 4th
+  assert.ok(alongLine(H('r_tpcboston', 16), 60, 150).has('water'), 'pond on 16'); assert.ok(H('r_tpcboston', 4).yards < 320);
+  // Valhalla: island-rock 13th green
+  { const h = H('r_valhalla', 13), G = greenC(h); let wet = 0; for (let c = 0; c < 360; c += 30) if (around(h, c, Math.max(G.rx, G.ry) + 10) === 'water') wet++; assert.ok(wet >= 9, `13th island (${wet}/12)`); }
+  // Oakmont: church pews on 3 (many thin parallel bunkers), fast greens
+  assert.ok(H('r_oakmont', 3).shapes.filter((s) => s.s === 'sand' && Math.min(s.rx, s.ry) <= 2).length >= 6, 'Church Pews');
+  assert.ok(COURSES.r_oakmont.greens.stimp[0] >= 14, 'Oakmont greens stimp 14+');
+  // Congressional: lake left of/behind the 18th green, water carry on 10
+  assert.ok(alongLine(H('r_congressional', 18), 300, 430, -40).has('water') && around(H('r_congressional', 18), 180, 20) === 'water', 'lake on 18');
+  assert.ok(alongLine(H('r_congressional', 10), 50, 110).has('water'), 'water carry on 10');
+});
+
 // ---------- 4. playability ----------
-await test('playability: a careful bot finishes every hole on all four courses', () => {
+await test('playability: a careful bot finishes every hole on every real course', () => {
   for (const id of REAL_COURSES) {
     let total = 0; const worst = [];
     for (let i = 0; i < 18; i++) {
@@ -175,8 +266,8 @@ await test('playability: a careful bot finishes every hole on all four courses',
       assert.ok(holed, `${id} #${i + 1} could not be finished`);
       total += strokes; if (strokes > h.par + 2) worst.push(`#${i + 1}:${strokes}`);
     }
-    console.log(`   ${COURSES[id].name}: bot scored ${total} (par 72)${worst.length ? ' — tough: ' + worst.join(' ') : ''}`);
-    assert.ok(total < 72 + 30, `${id} plays sensibly`);
+    console.log(`   ${COURSES[id].name}: bot scored ${total} (par ${COURSES[id].par})${worst.length ? ' — tough: ' + worst.join(' ') : ''}`);
+    assert.ok(total < COURSES[id].par + 30, `${id} plays sensibly`);
   }
 });
 await test('closest-to-the-pin uses the real par 3s', () => {

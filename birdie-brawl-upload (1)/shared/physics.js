@@ -69,6 +69,9 @@ export const TERRAIN = {
   mountain: { amp: 1.3, wave: 80 }, fantasy: { amp: 0.85, wave: 70 }, coastal: { amp: 1.15, wave: 65 }, alpine: { amp: 1.35, wave: 85 },
   jungle: { amp: 1.0, wave: 60 }, canyon: { amp: 1.15, wave: 70 }, island: { amp: 0.8, wave: 70 }, championship: { amp: 1.05, wave: 75 },
   r_augusta: { amp: 1.35, wave: 95 }, r_pebble: { amp: 1.1, wave: 70 }, r_sawgrass: { amp: 0.7, wave: 80 }, r_standrews: { amp: 1.25, wave: 36 },
+  r_scottsdale: { amp: 0.9, wave: 70 }, r_torrey: { amp: 1.15, wave: 75 }, r_bethpage: { amp: 1.4, wave: 80 }, r_pinehurst: { amp: 1.05, wave: 70 },
+  r_riviera: { amp: 1.0, wave: 70 }, r_quailhollow: { amp: 1.2, wave: 85 }, r_harbourtown: { amp: 0.7, wave: 70 }, r_tpcboston: { amp: 1.1, wave: 70 },
+  r_valhalla: { amp: 1.1, wave: 80 }, r_oakmont: { amp: 1.25, wave: 85 }, r_wingedfoot: { amp: 1.1, wave: 75 }, r_congressional: { amp: 1.25, wave: 85 },
 };
 const TCACHE = new WeakMap();
 function hashStr(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -261,7 +264,48 @@ function distToSeg(px, py, x1, y1, x2, y2) {
   return { d: Math.hypot(px - cx, py - cy), cx, cy, t };
 }
 
+// bounding boxes, computed once per shape (kept out of the shape object so it never goes over the wire)
+const BBOX = new WeakMap();
+function bboxOf(s) {
+  let b = BBOX.get(s);
+  // shapes can be moved after creation (course builders translate them), so the cache checks its source
+  if (b && (s.pts ? b.p === s.pts && b.n === s.pts.length && b.px === s.pts[0][0] && b.py === s.pts[0][1] : b.x === s.x && b.y === s.y && b.a === (s.rx ?? s.r ?? s.w) && b.c === (s.ry ?? s.h))) return b;
+  switch (s.g) {
+    case 'ellipse': { const r = Math.max(s.rx, s.ry); b = [s.x - r, s.y - r, s.x + r, s.y + r]; break; }
+    case 'circle': b = [s.x - s.r, s.y - s.r, s.x + s.r, s.y + s.r]; break;
+    case 'rect': b = [s.x, s.y, s.x + s.w, s.y + s.h]; break;
+    case 'poly': case 'path': {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, w = 0;
+      for (const q of s.pts) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; if (s.g === 'path' && q[2] > w) w = q[2]; }
+      w /= 2; b = [x0 - w, y0 - w, x1 + w, y1 + w]; break;
+    }
+    default: b = [-Infinity, -Infinity, Infinity, Infinity];
+  }
+  if (s.pts) { b.p = s.pts; b.n = s.pts.length; b.px = s.pts[0]?.[0]; b.py = s.pts[0]?.[1]; } else { b.x = s.x; b.y = s.y; b.a = s.rx ?? s.r ?? s.w; b.c = s.ry ?? s.h; }
+  BBOX.set(s, b);
+  return b;
+}
+// trees bucketed in a coarse grid (built once per tree list) so collisions only test nearby trees
+const TREE_CELL = 16, NONE = [], TGRID = new WeakMap();
+function treeGrid(trees) {
+  if (trees.length < 24) return null;
+  let g = TGRID.get(trees);
+  if (g) return g;
+  g = { cells: new Map() };
+  for (const tr of trees) {
+    const r = (tr.r || 1) + 1.5;
+    for (let cx = Math.floor((tr.x - r) / TREE_CELL); cx <= Math.floor((tr.x + r) / TREE_CELL); cx++)
+      for (let cy = Math.floor((tr.y - r) / TREE_CELL); cy <= Math.floor((tr.y + r) / TREE_CELL); cy++) {
+        const k = ((cx + 4096) << 13) | (cy + 4096);
+        let a = g.cells.get(k); if (!a) g.cells.set(k, (a = [])); a.push(tr);
+      }
+  }
+  TGRID.set(trees, g);
+  return g;
+}
 export function inShape(s, x, y) {
+  const b = bboxOf(s);
+  if (x < b[0] || y < b[1] || x > b[2] || y > b[3]) return false;
   switch (s.g) {
     case 'ellipse': {
       const c = Math.cos(-(s.rot || 0)), sn = Math.sin(-(s.rot || 0));
@@ -794,9 +838,11 @@ export function simulateShot(hole, start, shot, opts = {}) {
   const trees = hole.trees || [], walls = hole.walls || [], boxes = hole.boxes || [];
   const bumpers = hole.bumpers || [], movers = hole.movers || [], pads = hole.pads || [], portals = hole.portals || [];
 
+  const tgrid = treeGrid(trees);
   const obstacles = () => {
     const z = b.z;
-    for (const tr of trees) {
+    const near = tgrid ? tgrid.cells.get(((Math.floor(b.x / TREE_CELL) + 4096) << 13) | (Math.floor(b.y / TREE_CELL) + 4096)) || NONE : trees;
+    for (const tr of near) {
       if (z < tr.h) {
         const r = z < 1.2 ? Math.max(0.6, tr.r * 0.38) : tr.r;
         if (collideCircle(b, tr.x, tr.y, r, z < 1.2 ? 0.45 : 0.22)) {

@@ -1,0 +1,56 @@
+// Layout based on Oakmont Country Club (Oakmont, Pennsylvania): championship scorecard (7,372 yd,
+// par 70; holes 10–12 back-solved from the published inward total) and published hole-by-hole
+// guides. The Church Pews, ditches, bunkers and green shapes are hand-placed approximations — no
+// survey or GPS data was used.
+const SPARSE = { off: 50, depth: 30, every: 20, kind: 'oak', p: 0.35, r: 6, h: 18 };
+const ditch = (side, from, to, off = 30) => ({ k: 'side', from, to, off: side * off, wd: 4, kind: 'creek' });
+// the Church Pews: parallel strips of sand separated by grass "pews"
+const pews = (d, side, n = 6, len = 90, gap = 5) => Array.from({ length: n }, (_, i) => [d, side * (24 + i * gap), len, 3]);
+export default {
+  id: 'r_oakmont', name: 'Allegheny Pews Country Club', emoji: '⛪', seed: 3414, level: 5, real: true,
+  location: 'Oakmont, Pennsylvania, USA', par: 70, yards: 7372, tees: 'Championship',
+  sig: { hole: 3, text: 'The 3rd — a 462-yard par 4 beside the Church Pews, a field of sand broken by grass ridges' },
+  blurb: 'America\u2019s sternest test: a nearly treeless property, around 170 bunkers including the Church Pews, drainage ditches, ankle-deep rough and the fastest, most sloping greens in championship golf.',
+  wind: [3, 14], greenDecel: 0.95, greenLabel: 'Poa annua (lightning fast)',
+  greens: { stimp: [14, 15], firm: [1.2, 1.4], moist: [0.05, 0.2] },
+  relief: { max: 3.0 }, fw: 26, base: 'rough',
+  trees: [{ ...SPARSE, s: -1 }, { ...SPARSE, s: 1 }],
+  waste: [{ from: 40, to: -30, off: 22, w: 14, s: 'deep' }, { from: 40, to: -30, off: -22, w: 14, s: 'deep' }],
+  holes: [
+    { name: 'Hole 1', par: 4, yds: 488, legs: [[280, 0], [208, 8]], hill: [{ from: 300, to: 480, m: 2.6 }], fb: [[270, -16, 22, 8], [285, 16, 18, 8]],
+      g: { w: 22, d: 30, tilt: [180, 1.6], b: [[90, 15, 12, 6]] }, note: 'Downhill to a green that slopes away from the player — one of the hardest opening holes in golf.' },
+    { name: 'Hole 2', par: 4, yds: 346, legs: [[220, 0], [126, -6]], fb: [[220, 15, 16, 8], [230, -15, 14, 7]],
+      g: { w: 20, d: 24, tilt: [0, 1.6], b: [[-60, 13, 12, 6], [60, 13, 10, 5]] }, note: 'Short par 4 to a steeply sloped green.' },
+    { name: 'Hole 3', par: 4, yds: 462, sig: 'pews', legs: [[280, 0], [182, -4]], fb: [...pews(240, -1)], w: [ditch(1, 60, 440, 34)],
+      g: { w: 20, d: 26, tilt: [0, 1.6], b: [[-60, 14, 12, 6], [70, 14, 12, 6]] }, note: 'The Church Pews bunker lines the left of the drive — a field of sand split by grass ridges.' },
+    { name: 'Hole 4', par: 5, yds: 611, legs: [[290, 0], [321, -10]], fb: [...pews(250, 1)], w: [ditch(-1, 300, 600, 30)],
+      g: { w: 22, d: 28, tilt: [0, 1.5], b: [[-60, 15, 12, 6], [80, 15, 12, 6]] }, note: 'Long par 5 with the other side of the Church Pews on the right of the drive.' },
+    { name: 'Hole 5', par: 4, yds: 408, legs: [[250, 0], [158, 10]], w: [ditch(1, 150, 408, 22)], fb: [[245, -15, 16, 8]],
+      g: { w: 18, d: 26, tilt: [60, 1.6], b: [[-60, 13, 12, 6]] }, note: 'A ditch runs along the right; green tilts toward it.' },
+    { name: 'Hole 6', par: 3, yds: 200, g: { w: 22, d: 26, tilt: [0, 1.6], b: [[-40, 14, 12, 6], [50, 14, 12, 6], [170, 14, 10, 5]] }, note: 'Par 3 to a slick, bunkered green.' },
+    { name: 'Hole 7', par: 4, yds: 485, legs: [[290, 0], [195, 6]], fb: [[285, -16, 22, 9], [300, 16, 18, 8]],
+      g: { w: 20, d: 26, tilt: [0, 1.6], b: [[-50, 14, 12, 6], [60, 14, 12, 6]] }, note: 'Long par 4 between fairway bunkers.' },
+    { name: 'Hole 8', par: 3, yds: 289, sig: 'sahara', fw: [[150, 260, 22]], fb: [[180, -24, 110, 18]],
+      g: { w: 22, d: 30, tilt: [0, 1.4], b: [[-80, 15, 14, 6], [80, 15, 12, 6]] }, note: 'The longest par 3 in major golf, with the vast "Sahara" bunker along the left.' },
+    { name: 'Hole 9', par: 4, yds: 472, legs: [[280, 0], [192, -6]], hill: [{ from: 340, to: 470, up: true, m: 2.4 }], fb: [[280, 16, 20, 9]],
+      g: { w: 30, d: 30, tilt: [0, 1.6], b: [[-60, 16, 12, 6]] }, lm: [{ kind: 'clubhouse', green: true, back: 60, side: 30 }],
+      note: 'Uphill to a huge green right in front of the clubhouse.' },
+    { name: 'Hole 10', par: 4, yds: 462, legs: [[280, 0], [182, 4]], hill: [{ from: 150, to: 440, m: 2.2 }], fb: [[280, -16, 22, 9]],
+      g: { w: 20, d: 26, tilt: [180, 1.5], b: [[90, 14, 12, 6]] }, note: 'Downhill par 4 to a green running away from the fairway.' },
+    { name: 'Hole 11', par: 4, yds: 379, legs: [[230, 0], [149, 8]], fb: [[225, -15, 16, 8], [235, 15, 14, 7]],
+      g: { w: 18, d: 24, tilt: [0, 1.7], b: [[-60, 13, 10, 5]] }, note: 'Shorter par 4 with a severely sloping green.' },
+    { name: 'Hole 12', par: 5, yds: 652, legs: [[300, 0], [200, -6], [152, 6]], fb: [[300, 16, 22, 9], [480, -16, 24, 9]],
+      g: { w: 20, d: 28, tilt: [0, 1.5], b: [[-60, 14, 12, 6], [70, 14, 12, 6]] }, note: 'A monster par 5 of more than 650 yards.' },
+    { name: 'Hole 13', par: 3, yds: 182, g: { w: 22, d: 24, tilt: [0, 1.6], b: [[-40, 14, 12, 6], [40, 14, 12, 6]] }, note: 'Par 3 with a very fast green.' },
+    { name: 'Hole 14', par: 4, yds: 379, legs: [[230, 0], [149, -8]], fb: [[230, 15, 18, 8]],
+      g: { w: 18, d: 24, tilt: [0, 1.6], b: [[-60, 13, 12, 6], [60, 13, 10, 5]] }, note: 'Short par 4 to a tricky green.' },
+    { name: 'Hole 15', par: 4, yds: 507, legs: [[300, 0], [207, -6]], fb: [...pews(280, -1, 4, 50, 5), [300, 18, 22, 9]],
+      g: { w: 20, d: 28, tilt: [0, 1.6], b: [[-60, 14, 12, 6]] }, note: 'Long par 4 with a smaller set of church-pew bunkers on the left.' },
+    { name: 'Hole 16', par: 3, yds: 236, g: { w: 24, d: 26, tilt: [0, 1.5], b: [[-40, 15, 14, 6], [50, 15, 12, 6]] }, note: 'Long par 3.' },
+    { name: 'Hole 17', par: 4, yds: 312, sig: 'drivable', legs: [[200, 0], [112, 8]], fb: [[220, -12, 18, 10], [230, 12, 16, 9], [290, 0, 10, 8, 0, 'pot']],
+      g: { w: 14, d: 26, tilt: [0, 1.6], b: [[-60, 10, 12, 6], [60, 10, 10, 5]] }, note: 'Drivable but narrow, with a deep bunker guarding the front of a slim green.' },
+    { name: 'Hole 18', par: 4, yds: 502, legs: [[290, 0], [212, 6]], hill: [{ from: 380, to: 500, up: true, m: 2.2 }], fb: [[285, -16, 22, 9], [295, 16, 20, 9]],
+      g: { w: 22, d: 28, tilt: [0, 1.6], b: [[-60, 15, 12, 6], [70, 15, 12, 6]] }, lm: [{ kind: 'grandstand', green: true, back: 44, side: 0 }, { kind: 'clubhouse', green: true, back: 90, side: -30 }],
+      note: 'Long uphill finish to a green framed by bunkers.' },
+  ],
+};

@@ -5,6 +5,8 @@ import { getHole, getCTPHole, getDriveHole, COURSES, MODES, FULL_COURSES, greenD
 import { records } from './records.js';
 import { Cup } from './cup.js';
 import { CUP_PRESETS, CUP_FORMATS } from '../shared/cup.js';
+import { sessionStart, sessionNextHole, sessionEndHole, sessionStandings, sessionFinish } from './toursession.js';
+import { tours } from './tournaments.js';
 
 export const MAX_PLAYERS = 20; // every mode, every room
 // BB_FAST=1 shrinks every wait so automated tests can play whole matches quickly
@@ -67,6 +69,7 @@ export class Room {
     this.seed = crypto.randomInt(1e9);
     this.rng = mulberry32(this.seed);
     this._stateTimer = null;
+    this.tour = null; // tournament id when this room is a tournament session
   }
 
   // ---------- utilities ----------
@@ -88,7 +91,7 @@ export class Room {
     return {
       id: p.id, name: p.name, avatar: p.avatar, connected: p.connected, host: p.id === this.hostId,
       total: p.total, points: p.points, scores: p.scores, holeData: p.holeData, best: p.best,
-      powerup: p.powerup, late: p.late, team: p.team || null, spectator: !!p.spectator,
+      powerup: p.powerup, late: p.late, team: p.team || null, spectator: !!p.spectator, tourPid: p.tourPid || null,
       ball: p.ball ? {
         id: p.ball.id || p.id, x: p.ball.x, y: p.ball.y, strokes: p.ball.strokes, done: p.ball.done, dnf: p.ball.dnf, busyUntil: p.ball.busyUntil, lie: p.ball.lie, plugged: !!p.ball.plugged, magnet: p.ball.magnet,
         shared: !!p.ball.shared, members: p.ball.members, turn: p.ball.turn, unitId: p.ball.unitId, pending: !!p.ball.pending, sitout: !!p.ball.sitout, out: !!p.ball.out, result: p.ball.result,
@@ -104,7 +107,13 @@ export class Room {
       standings: this.standings(),
       cup: this.cup ? this.cup.publicState() : null,
       lastTeams: this.lastTeams || null,
+      tour: this.tour ? this.tourInfo() : null,
     };
+  }
+  tourInfo() {
+    const T = tours.get(this.tour);
+    if (!T) return { id: this.tour, gone: true };
+    return { id: T.id, name: T.name, round: T.round, rounds: T.rounds, status: T.status, holes: T.holes, playoff: T.playoff ? T.playoff.alive : null, queue: this.tourQueue || null, session: this.phase !== 'lobby' ? (this.tourPlayoff ? 'playoff' : 'round') : null };
   }
   broadcastState() {
     clearTimeout(this._stateTimer);
@@ -149,6 +158,8 @@ export class Room {
     };
     if (this.cup && this.phase !== 'lobby' && this.phase !== 'finished') {
       p.spectator = true; p.late = true; // teams are locked once the Cup starts
+    } else if (this.tour && (this.phase === 'playing' || this.phase === 'holeEnd')) {
+      p.late = true; p.spectator = true; p.ball = null; // plays their missing holes in the catch-up at the end
     } else if (this.phase === 'playing' || this.phase === 'holeEnd') {
       // late joiner: missed holes count as a pickup (or zero points)
       p.late = true;
@@ -206,6 +217,7 @@ export class Room {
 
   // ---------- host actions ----------
   updateSettings(pid, s) {
+    if (this.tour) return 'Tournament sessions use the tournament settings.';
     if (pid !== this.hostId || this.phase !== 'lobby') return 'Only the host can change settings in the lobby.';
     s = s || {};
     const mode = MODES[s.mode] ? s.mode : this.settings.mode;
@@ -226,8 +238,9 @@ export class Room {
 
   startGame(pid) {
     if (pid !== this.hostId) return 'Only the host can start.';
-    if (this.phase !== 'lobby') return 'Game already running.';
+    if (this.phase !== 'lobby' && !(this.tour && this.phase === 'finished')) return 'Game already running.';
     if (!this.connectedPlayers().length) return 'No players.';
+    if (this.tour) { this.cup = null; return sessionStart(this); }
     const { mode, course, holes } = this.settings;
     this.cup = null;
     for (const p of this.playersList()) { p.team = null; p.spectator = false; }
@@ -346,6 +359,13 @@ export class Room {
 
   nextHole() {
     if (this.cup) return this.cup.nextHole();
+    if (this.tour) {
+      this.clearTimers();
+      this.holeIdx++;
+      if (sessionNextHole(this)) return this.finishGame();
+      for (const p of this.playersList()) if (p.ball) p.ball.lie = surfaceAt(this.hole, p.ball.x, p.ball.y);
+      return this.beginHole(this.hole, this.holeIdx, this.holes.length, this.hole.mini ? 150_000 : 240_000, { tour: true, tourHole: this.tourQueue[this.holeIdx] });
+    }
     this.clearTimers();
     this.holeIdx++;
     if (this.holeIdx >= this.holes.length) return this.finishGame();
@@ -508,6 +528,14 @@ export class Room {
       this.later(() => this.cup.nextHole(), HOLE_END_MS);
       return;
     }
+    if (this.tour) {
+      const results = sessionEndHole(this);
+      this.phase = 'holeEnd';
+      this.emit('hole:end', { holeIdx: this.holeIdx, results, standings: this.standings(), next: now() + HOLE_END_MS, last: this.holeIdx >= this.holes.length - 1, tour: true });
+      this.broadcastState();
+      this.later(() => this.nextHole(), HOLE_END_MS);
+      return;
+    }
     const h = this.hole, i = this.holeIdx, mode = this.settings.mode;
     const ps = this.playersList();
     const double = mode === 'battle' && i === this.holes.length - 1;
@@ -568,6 +596,7 @@ export class Room {
       return this.playersList().filter((p) => p.team).map((p) => ({ pid: p.id, name: p.name, team: p.team, points: this.cup.stats.get(p.id)?.points || 0, rank: 0, total: 0, toPar: 0, best: 0 }))
         .sort((a, b) => b.points - a.points).map((x, i) => ({ ...x, rank: i + 1 }));
     }
+    if (this.tour) return sessionStandings(this);
     const mode = this.settings.mode;
     const ps = this.playersList();
     const parSoFar = (p) => p.scores.reduce((a, s, i) => a + (s !== undefined ? this.holes[i]?.par || 0 : 0), 0);
@@ -588,6 +617,14 @@ export class Room {
   finishGame() {
     this.clearTimers();
     this.phase = 'finished';
+    if (this.tour) {
+      for (const p of this.playersList()) { p.ball = null; p.spectator = false; }
+      const res = sessionFinish(this);
+      this.emit('game:end', { ...res, at: now(), settings: this.settings, standings: this.standings(), players: [], pars: [] });
+      this.sysChat('🏁 Session over — the tournament leaderboard is updated.');
+      this.broadcastState();
+      return;
+    }
     const st = this.standings();
     const ms = this.matchStats;
     const awards = [];

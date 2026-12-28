@@ -745,3 +745,105 @@ input:focus { border-color: var(--yellow); }
 body.cam-hand #game { cursor: grab; }
 @media (max-width: 560px) { .campad { top: calc(118px + var(--sat)); transform: none; } .cp-body { grid-template-columns: repeat(3, 32px); grid-template-rows: repeat(4, 30px); gap: 3px; padding: 5px; } .cp-toggle { width: 38px; height: 38px; font-size: 17px; } }
 @media (min-width: 900px) { .campad:not(.closed) .cp-body { display: grid; } }
+
+/* ---- view bar (2D camera views) ---- */
+.views { position: absolute; top: calc(64px + var(--sat)); left: 50%; transform: translateX(-50%); z-index: 3; display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: rgba(8,16,30,.72); box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: auto; max-width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; }
+.views::-webkit-scrollbar { display: none; }
+.views button { flex: none; border: 0; border-radius: 10px; background: transparent; color: #e8f0f8; font: 600 12px/1 Fredoka, system-ui, sans-serif; padding: 6px 9px; display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.views button:hover { background: rgba(255,255,255,.1); }
+.views button.sel { background: var(--yellow); color: #2b1d00; }
+.views button.hidden { display: none; }
+@media (max-width: 700px) { .views { top: calc(112px + var(--sat)); } .views button span { display: none; } .views button { font-size: 16px; padding: 6px 8px; } }
+@media (max-height: 480px) and (orientation: landscape) { .views { top: calc(8px + var(--sat)); } }
+/* ---- full-course map ---- */
+.cmap { position: fixed; inset: 0; z-index: 80; background: rgba(4,10,20,.72); display: grid; place-items: center; padding: 12px; }
+.cmap.hidden { display: none; }
+.cmap-box { width: min(1100px, 100%); height: min(820px, 100%); background: #0c182c; border-radius: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.6); display: flex; flex-direction: column; overflow: hidden; }
+.cmap-head { display: flex; align-items: baseline; gap: 10px; padding: 10px 14px; color: #fff; }
+.cmap-head b { font-size: 17px; } .cmap-head small { color: var(--muted); font-size: 12px; flex: 1; }
+.cmap-x { border: 0; background: rgba(255,255,255,.1); color: #fff; width: 34px; height: 34px; border-radius: 10px; font-size: 16px; cursor: pointer; }
+#cmap-cv { flex: 1; width: 100%; min-height: 0; touch-action: none; cursor: grab; }
+.cmap-holes { display: flex; gap: 4px; padding: 8px 10px; overflow-x: auto; }
+.cmap-holes button { flex: none; border: 0; border-radius: 9px; min-width: 32px; padding: 6px 8px; background: rgba(255,255,255,.08); color: #fff; font: 700 12px Fredoka, system-ui, sans-serif; cursor: pointer; }
+.cmap-holes button.cur { background: var(--yellow); color: #2b1d00; }
+.c-map { display: inline-block; margin: 0 10px 8px; padding: 3px 8px; border-radius: 8px; background: rgba(255,255,255,.1); color: #fff; font-size: 11px; font-weight: 700; cursor: pointer; }
+.c-map:hover { background: rgba(255,255,255,.2); }
+
+/* ---------- tournaments ---------- */
+.btn-tours { width: 100%; margin-top: 10px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.btn-tours small { font-size: 12px; font-weight: 600; opacity: .8; }
+#screen-tour { overflow-y: auto; -webkit-overflow-scrolling: touch; background: radial-gradient(ellipse at center, rgba(11,26,46,.35), rgba(11,26,46,.8)); }
+.tour-wrap { max-width: 980px; margin: 0 auto; padding: calc(12px + var(--sat)) 12px calc(40px + var(--sab)); display: flex; flex-direction: column; gap: 12px; }
+.tour-top { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.tour-top h2 { margin: 0; font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tour-body { display: flex; flex-direction: column; gap: 12px; }
+.tour-tabs { padding: 0; }
+.tour-card, .tour-intro, .tour-actions, .tour-lb, .tour-host, .tour-log, .cut-banner { padding: 14px; }
+.tour-card .card-title, .tour-lb .card-title, .tour-host .card-title, .tour-log .card-title { padding: 0 0 10px; }
+.muted { color: var(--muted); font-size: 14px; margin: 6px 0; }
+.tour-list { display: flex; flex-direction: column; gap: 8px; }
+.tour-row { position: relative; text-align: left; border: 0; border-radius: 14px; padding: 12px 70px 12px 14px; background: rgba(255,255,255,.07); display: flex; flex-direction: column; gap: 3px; }
+.tour-row small { color: var(--muted); }
+.tour-code { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-weight: 800; letter-spacing: 1px; color: var(--yellow); }
+.tour-form label.lbl { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.tour-form input, .tour-form select { font: inherit; font-size: 16px; text-transform: none; letter-spacing: 0; color: var(--txt); background: rgba(255,255,255,.08); border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.tour-form select option, .tour-form select optgroup { color: #111; }
+.tf-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 10px; }
+.tf-check { flex-direction: row !important; align-items: center; gap: 8px !important; text-transform: none !important; letter-spacing: 0 !important; font-size: 14px !important; color: var(--txt) !important; }
+.tf-cut { border: 1.5px solid var(--line); border-radius: 14px; margin: 10px 0; padding: 4px 12px 8px; }
+.tf-cut legend { padding: 0 6px; font-weight: 700; }
+.tf-cut.off .tf-row { opacity: .4; pointer-events: none; }
+.tour-course-info { font-size: 13px; color: var(--muted); margin: -2px 0 6px; }
+.tour-form .btn-xl { margin-top: 10px; }
+.ti-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.ti-course { font-size: 20px; font-weight: 800; }
+.tour-code-big { border: 0; border-radius: 14px; background: rgba(255,211,42,.15); color: var(--yellow); font-size: 22px; font-weight: 800; letter-spacing: 2px; padding: 8px 12px; display: flex; flex-direction: column; align-items: center; }
+.tour-code-big small { font-size: 10px; letter-spacing: 0; color: var(--muted); }
+.ti-facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 6px; }
+.ti-facts span { background: rgba(255,255,255,.08); border-radius: 10px; padding: 4px 9px; font-size: 13px; }
+.ti-sig { font-size: 13px; color: var(--muted); }
+.ti-status { margin-top: 8px; font-weight: 700; color: var(--yellow); }
+.tour-actions { display: flex; flex-direction: column; gap: 8px; }
+.ta-me { font-weight: 700; }
+.ta-session { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; background: rgba(46,213,115,.1); border-radius: 12px; padding: 6px 10px; }
+.rejoin summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+.rejoin .join-row { margin-top: 8px; display: flex; gap: 6px; }
+.rejoin input { font: inherit; font-size: 16px; color: var(--txt); background: rgba(255,255,255,.08); border: 1.5px solid var(--line); border-radius: 12px; padding: 8px 10px; min-width: 0; flex: 1; }
+.pin { font-size: 18px; letter-spacing: 3px; color: var(--yellow); }
+.pin-big { font-size: 44px; font-weight: 800; letter-spacing: 10px; color: var(--yellow); text-align: center; margin: 10px 0 14px; }
+.cut-banner { font-size: 14px; }
+.good { color: var(--green); font-weight: 700; } .bad { color: var(--red); font-weight: 700; }
+.lb-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table.lb { width: 100%; border-collapse: collapse; font-size: 14px; white-space: nowrap; }
+table.lb th { text-align: center; color: var(--muted); font-size: 11px; letter-spacing: .5px; text-transform: uppercase; padding: 6px 6px; border-bottom: 1px solid var(--line); }
+table.lb td { text-align: center; padding: 7px 6px; border-bottom: 1px solid rgba(255,255,255,.05); }
+table.lb .lb-name { text-align: left; position: sticky; left: 0; background: var(--panel-solid); max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+table.lb .lb-name i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+table.lb td.pos { font-weight: 800; width: 34px; }
+table.lb .cur { background: rgba(255,211,42,.07); }
+table.lb td.tp { font-weight: 800; } table.lb td.tp.under { color: #ff6b6b; }
+table.lb sup { font-size: 9px; color: var(--muted); margin-left: 1px; }
+table.lb tr.me td { background: rgba(30,201,255,.12); } table.lb tr.me .lb-name { background: #173a55; }
+table.lb tr.win td { background: rgba(255,211,42,.14); }
+table.lb tr.out td { opacity: .55; }
+table.lb td.st { font-size: 12px; color: var(--muted); }
+table.lb tr.cutline td { border-top: 2px dashed var(--red); color: var(--red); font-size: 11px; font-weight: 700; padding: 3px; background: transparent; position: static; }
+.th-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.th-btns .btn { padding: 9px 12px; font-size: 14px; }
+.btn.danger { color: #ff8a8a; }
+.th-players { margin-top: 10px; } .th-players summary { cursor: pointer; color: var(--muted); }
+.th-p { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 4px 0; font-size: 14px; }
+.th-p .btn { padding: 6px 10px; font-size: 13px; }
+.tour-log .tl-row { font-size: 13px; color: var(--muted); padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,.04); }
+.tour-ov { position: fixed; inset: 0; z-index: 40; background: rgba(6,14,26,.78); display: grid; place-items: center; padding: 16px; overflow-y: auto; }
+.tour-ov .ov-card { text-align: center; } .tour-ov .btn { margin-top: 12px; width: 100%; }
+.tour-ov .res-row { display: flex; gap: 10px; padding: 6px 10px; } .tour-ov .res-row .nm { flex: 1; text-align: left; }
+.cut-line { font-size: 18px; margin: 12px 0; }
+.cut-you { font-size: 26px; font-weight: 800; margin: 8px 0 12px; }
+.champ { font-size: 30px; font-weight: 800; color: var(--yellow); margin: 12px 0; display: flex; flex-direction: column; } .champ small { font-size: 15px; color: var(--txt); }
+.tour-lobby { padding: 14px; } .tour-lobby .tl-sub { font-weight: 700; color: var(--yellow); margin: 4px 0; }
+@media (max-width: 600px) { table.lb { font-size: 13px; } table.lb td, table.lb th { padding: 6px 4px; } .ti-course { font-size: 17px; } .tour-code-big { font-size: 17px; } }
+.tour-name { font: inherit; font-size: 18px; color: var(--txt); background: rgba(255,255,255,.08); border: 1.5px solid var(--line); border-radius: 12px; padding: 12px; text-align: center; }
+.tour-form label.lbl.tf-check { flex-direction: row; justify-content: flex-start; align-items: center; }
+.tour-form input[type=checkbox] { width: 20px; height: 20px; padding: 0; margin: 0; flex: none; accent-color: var(--yellow); }
+.tf-cut legend label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }

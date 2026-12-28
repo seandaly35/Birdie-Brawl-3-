@@ -200,6 +200,11 @@ export function buildRealHole(course, spec, idx, K) {
   else if (g.shape === 'kidney') { for (const k of [-0.35, 0.35]) greens.push({ x: G.x + Math.cos(G.rot) * G.rx * k - Math.cos(appr) * G.ry * 0.15, y: G.y + Math.sin(G.rot) * G.rx * k - Math.sin(appr) * G.ry * 0.15, rx: G.rx * 0.66, ry: G.ry * 0.85, rot: G.rot + k }); }
   else if (!g.double) greens.push({ ...G });
   for (const q of greens) top.push({ s: 'green', g: 'ellipse', x: r1(q.x), y: r1(q.y), rx: r1(q.rx), ry: r1(q.ry), rot: r2(q.rot), green: true });
+  // bunkers set INTO the putting surface (e.g. Riviera's 6th): drawn over the green
+  for (const [ang, dist, len, wid] of g.inner || []) {
+    const a = appr + Math.PI - ang * D2R, x = G.x + Math.cos(a) * dist, y = G.y + Math.sin(a) * dist;
+    top.push({ s: 'sand', g: 'ellipse', x: r1(x), y: r1(y), rx: r1(len / 2), ry: r1(wid / 2), rot: r2(a + Math.PI / 2), kind: 'inner' });
+  }
 
   for (const b of g.behind || []) {
     const fx = Math.cos(appr), fy = Math.sin(appr), rx = Math.cos(appr + Math.PI / 2), ry = Math.sin(appr + Math.PI / 2);

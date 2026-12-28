@@ -4,10 +4,23 @@
 import { mulberry32, inShape, surfaceAt, reliefGrad } from './physics.js';
 import { genScenic } from './courses-scenic.js';
 import { buildRealHole } from './courses-real.js';
+import { layoutProperty, connectHole } from './property.js';
 import AUGUSTA from './real/augusta.js';
 import PEBBLE from './real/pebble.js';
 import SAWGRASS from './real/sawgrass.js';
 import STANDREWS from './real/standrews.js';
+import SCOTTSDALE from './real/scottsdale.js';
+import TORREY from './real/torrey.js';
+import BETHPAGE from './real/bethpage.js';
+import PINEHURST from './real/pinehurst.js';
+import RIVIERA from './real/riviera.js';
+import QUAILHOLLOW from './real/quailhollow.js';
+import HARBOURTOWN from './real/harbourtown.js';
+import TPCBOSTON from './real/tpcboston.js';
+import VALHALLA from './real/valhalla.js';
+import OAKMONT from './real/oakmont.js';
+import WINGEDFOOT from './real/wingedfoot.js';
+import CONGRESSIONAL from './real/congressional.js';
 
 // greens: stimp (speed), firmness (bounce/release), moisture (spin grab) ranges — rolled per hole.
 // relief: how the greens are shaped (tilt, crowns/hollows, ridges, tiers, steepest allowed break).
@@ -96,8 +109,8 @@ export const COURSES = {
   },
 };
 // Real-world championship layouts (hand-authored from scorecards & guides; see shared/real/)
-export const REAL_COURSES = ['r_augusta', 'r_pebble', 'r_sawgrass', 'r_standrews'];
-for (const c of [AUGUSTA, PEBBLE, SAWGRASS, STANDREWS]) COURSES[c.id] = c;
+export const REAL_COURSES = ['r_augusta', 'r_pebble', 'r_sawgrass', 'r_standrews', 'r_scottsdale', 'r_torrey', 'r_bethpage', 'r_pinehurst', 'r_riviera', 'r_quailhollow', 'r_harbourtown', 'r_tpcboston', 'r_valhalla', 'r_oakmont', 'r_wingedfoot', 'r_congressional'];
+for (const c of [AUGUSTA, PEBBLE, SAWGRASS, STANDREWS, SCOTTSDALE, TORREY, BETHPAGE, PINEHURST, RIVIERA, QUAILHOLLOW, HARBOURTOWN, TPCBOSTON, VALHALLA, OAKMONT, WINGEDFOOT, CONGRESSIONAL]) COURSES[c.id] = c;
 export const FULL_COURSES = ['tropical', 'desert', 'mountain', 'city', 'fantasy', 'coastal', 'alpine', 'jungle', 'canyon', 'island', 'championship'];
 export const NEW_COURSES = ['coastal', 'alpine', 'jungle', 'canyon', 'island', 'championship'];
 // Mid-range conditions (the server re-rolls them per hole so every round feels a bit different)
@@ -114,6 +127,7 @@ export const MODES = {
   ctp:     { id: 'ctp',     name: 'Closest to the Pin', emoji: '🎯', blurb: 'One shot per round. Closest to the cup scores big.', holes: [3, 5, 9], def: 5, label: 'Rounds' },
   longest: { id: 'longest', name: 'Longest Drive', emoji: '💥', blurb: 'One mighty drive per round. Stay in bounds! Best drive wins.', holes: [3, 5], def: 3, label: 'Rounds' },
   cup:     { id: 'cup',     name: 'The Birdie Cup', emoji: '🏆', blurb: 'Ryder Cup-style team battle: two random captains draft Red vs Blue and name their teams, a different format every round.', holes: [1, 2, 3, 5], def: 2, label: 'Holes per round', team: true },
+  tournament: { id: 'tournament', name: 'Tournament', emoji: '🏆', blurb: 'Multi-round stroke play with a cut, saved on the server between rounds.', holes: [9, 18], def: 18, hidden: true },
   mini:    { id: 'mini',    name: 'Mini Golf',    emoji: '🎡', blurb: 'Putt-putt on wild courses with ramps, tunnels and windmills.', holes: [3, 6, 9, 18], def: 9 },
 };
 
@@ -687,11 +701,40 @@ function genMini(seed, idx) {
 
 // ---------- public API ----------
 const cache = new Map();
+function baseHole(c, index) {
+  const key = `${c.id}:base:${index}`;
+  if (cache.has(key)) return cache.get(key);
+  const h = c.real ? buildRealHole(c, c.holes[index % 18], index % 18, KIT) : c.mini ? genMini(c.seed * 31 + index * 7919, index) : c.scenic ? genScenic(c.id, index, c.seed * 31 + index * 7919, KIT, COURSES) : genStandard(c.id, PARS[index % 18], c.seed * 31 + index * 7919, index);
+  cache.set(key, h);
+  return h;
+}
+// courses built on grass or desert are laid out as one connected property (see property.js)
+const CONNECT_BASES = new Set(['rough', 'waste', 'deep']);
+const props = new Map();
+export function getBaseHole(courseId, index) { return baseHole(COURSES[courseId] || COURSES.tropical, index); }
+export function isConnected(courseId) { const c = COURSES[courseId]; return !!c && !c.mini && CONNECT_BASES.has(baseHole(c, 0).base); }
+export function getProperty(courseId) {
+  if (!isConnected(courseId)) return null;
+  if (props.has(courseId)) return props.get(courseId);
+  const c = COURSES[courseId], holes = Array.from({ length: 18 }, (_, i) => baseHole(c, i));
+  const P = { ...layoutProperty(holes, c.route), holes0: holes, courseId };
+  props.set(courseId, P);
+  return P;
+}
 export function getHole(courseId, index) {
   const key = `${courseId}:${index}`;
   if (cache.has(key)) return cache.get(key);
   const c = COURSES[courseId] || COURSES.tropical;
-  const h = c.real ? buildRealHole(c, c.holes[index % 18], index % 18, KIT) : c.mini ? genMini(c.seed * 31 + index * 7919, index) : c.scenic ? genScenic(c.id, index, c.seed * 31 + index * 7919, KIT, COURSES) : genStandard(c.id, PARS[index % 18], c.seed * 31 + index * 7919, index);
+  let h = baseHole(c, index);
+  const P = getProperty(c.id);
+  if (P) {
+    const i = index % 18, h0 = h;
+    const k = connectHole(h0, i, P.holes0, P, (x, y) => surfaceAt(h0, x, y));
+    const ownTrees = h0.trees.filter((t) => !k.keepOut.some((q) => inShape(q, t.x, t.y)));
+    // borrowed trees never stand on this hole's tee, green or line to the green
+    const clear = (t) => Math.hypot(t.x - h0.tee.x, t.y - h0.tee.y) > 16 && Math.hypot(t.x - h0.pin.x, t.y - h0.pin.y) > 18 && !['tee', 'green', 'fringe', 'fairway'].includes(surfaceAt(h0, t.x, t.y));
+    h = { ...h0, shapes: [...k.shapes, ...h0.shapes], trees: [...ownTrees, ...k.trees.filter(clear)], scenery: [...(h0.scenery || []), ...k.flags], prop: k.prop };
+  }
   cache.set(key, h);
   return h;
 }

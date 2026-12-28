@@ -3,9 +3,11 @@ import { Renderer, flightArc, hexA } from './render.js';
 import { drawAvatar, avatarCanvas, COLORS, HATS, FACES } from './avatar.js';
 import { sfx, crowd, unlockAudio, isMuted, setMuted, crowdMuted, setCrowdMuted } from './audio.js';
 import { SwingMeter } from './swing.js';
+import { CourseMap } from './coursemap.js';
 import { CLUBS, CLUB_ORDER, surfaceAt, SURF, predictLanding, simulateShot, lieMultiplier, lieInfo, lieEffect, SWING, puttMax, puttPowerFor, windAt, windLevel, windPeak, slopeAt, greenWords } from '/shared/physics.js';
-import { COURSES, MODES, FULL_COURSES, NEW_COURSES, REAL_COURSES, getHole } from '/shared/courses.js';
+import { COURSES, MODES, FULL_COURSES, NEW_COURSES, REAL_COURSES, getHole, getBaseHole, getProperty, isConnected } from '/shared/courses.js';
 import { CUP_FORMATS, CUP_PRESETS, CUP_NAME, TEAMS, presetFormats } from '/shared/cup.js';
+import { initTournaments } from './tournament.js';
 
 // ---------- tiny DOM helpers ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -15,6 +17,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   del(k) { try { localStorage.removeItem(k); } catch {} },
 };
+const isStroke = (mode) => mode === 'classic' || mode === 'mini' || mode === 'tournament';
 const fmtToPar = (n) => (n === 0 ? 'E' : n > 0 ? `+${n}` : `${n}`);
 const TAU = Math.PI * 2;
 
@@ -80,9 +83,9 @@ document.addEventListener('dblclick', (e) => e.preventDefault());
 // ---------- screens ----------
 function show(screen) {
   S.screen = screen;
-  for (const s of ['home', 'lobby', 'game']) $(`#screen-${s}`).classList.toggle('active', s === screen);
+  for (const s of ['home', 'lobby', 'game', 'tour']) $(`#screen-${s}`).classList.toggle('active', s === screen);
   if (screen !== 'game') { $('#holeend').classList.add('hidden'); }
-  if (screen === 'home' || screen === 'lobby') setAttract(screen === 'lobby' ? S.room?.settings.course : null);
+  if (screen === 'home' || screen === 'lobby' || screen === 'tour') setAttract(screen === 'lobby' ? S.room?.settings.course : null);
 }
 
 // background "attract mode": a slowly panning course
@@ -90,7 +93,7 @@ let attract = null;
 function setAttract(courseId) {
   const id = courseId || FULL_COURSES[Math.floor(Date.now() / 60000) % FULL_COURSES.length];
   if (attract?.id === id) return;
-  const hole = getHole(id, id === 'mini' ? 2 : 0);
+  const hole = getBaseHole(id, id === 'mini' ? 2 : 0);
   attract = { id, hole, t0: performance.now() };
   R.setHole(hole);
   R.fitHole(); R.target.s *= 1.6; R.snap();
@@ -180,7 +183,7 @@ function courseThumb(id) {
   const w = 300, h = 172; c.width = w; c.height = h; c.style.width = '100%';
   const r = new Renderer(c); r.thumb = true; r.resize(w, h); r.dpr = 1; c.width = w; c.height = h;
   const real = COURSES[id]?.real;
-  const hole = getHole(id, real ? COURSES[id].sig.hole - 1 : id === 'mini' ? 6 : id === 'city' ? 3 : 2);
+  const hole = getBaseHole(id, real ? COURSES[id].sig.hole - 1 : id === 'mini' ? 6 : id === 'city' ? 3 : 2);
   r.setHole(hole);
   if (hole.mini) r.fitHole();
   else if (real) { const p = hole.pin; r.fit(p.x - 95, p.y - 40, p.x + 95, p.y + 90, 0, 30, 0.2); }
@@ -206,12 +209,31 @@ function renderLobby() {
   }
   for (let i = st.players.length; i < Math.max(4, Math.min(8, st.players.length + 1)); i++) wrap.appendChild(el('div', 'player empty', 'Waiting for a friend…'));
   $('#player-count').textContent = `${st.players.length}/${st.max || 20}`;
+  // tournament session: the tournament decides the course and holes
+  const tr = st.tour;
+  $('#tour-lobby').classList.toggle('hidden', !tr); $('.settings-card').classList.toggle('hidden', !!tr);
+  if (tr) {
+    const c = COURSES[st.settings.course];
+    const tl = $('#tour-lobby'); tl.innerHTML = '';
+    tl.append(el('div', 'card-title', `🏆 ${tr.name}`));
+    tl.append(el('div', 'tl-sub', tr.status === 'playoff' ? '⚔️ Sudden-death playoff' : tr.status === 'complete' ? '🏁 Tournament complete' : `Round ${tr.round} of ${tr.rounds} · ${c.emoji} ${c.name} · ${tr.holes} holes`));
+    tl.append(el('p', 'muted', 'Every hole you finish is saved to the tournament straight away. Holes you have already played are skipped — you watch those. Late arrivals catch up at the end of the session.'));
+    const lb = el('button', 'btn btn-ghost', '📊 Tournament leaderboard'); lb.onclick = () => TOUR.openTour(tr.id); tl.append(lb);
+    const host = isHost();
+    $('#btn-start').classList.toggle('hidden', !host); $('#wait-host').classList.toggle('hidden', host);
+    $('#btn-start').disabled = tr.status === 'complete'; $('#btn-start').classList.remove('cup-start');
+    $('#btn-start').textContent = tr.status === 'playoff' ? 'Start the playoff hole ⚔️' : `Tee off — round ${tr.round} ⛳`;
+    $('#wait-host').textContent = 'Waiting for the session host to tee off… 🏌️';
+    setAttract(st.settings.course);
+    return;
+  }
   // settings
   const host = isHost(), set = st.settings;
   $('.settings-card').classList.toggle('locked', !host);
   $('#host-note').textContent = host ? 'You pick!' : 'Host picks';
   const modes = $('#modes'); modes.innerHTML = '';
   for (const m of Object.values(MODES)) {
+    if (m.hidden) continue;
     const b = el('button', 'mode' + (set.mode === m.id ? ' sel' : '')); b.dataset.mode = m.id;
     b.append(el('span', 'me1', m.emoji), el('b', '', m.name), el('small', '', m.blurb));
     b.onclick = () => { if (!host) return; sfx.click(); emit('room:settings', { ...set, mode: m.id, holes: m.def, course: m.id === 'mini' ? 'mini' : set.course === 'mini' ? 'tropical' : set.course }); };
@@ -243,6 +265,7 @@ function renderLobby() {
     info.append(el('span', 'c-level', `${'★'.repeat(c.level)} · ${c.greenLabel}`));
     b.title = `${c.name}: ${c.blurb}\nHole shapes are hand-placed approximations from published scorecards and guides.`;
     b.append(el('span', 'c-real', 'REAL LAYOUT'), img, info);
+    b.appendChild(mapLink(id));
     b.onclick = () => { if (!host) return; sfx.click(); emit('room:settings', { ...set, course: id, holes: set.course !== id && MODES[set.mode].holes.includes(18) ? 18 : set.holes }); };
     courses.appendChild(b);
   }
@@ -255,6 +278,7 @@ function renderLobby() {
     if (c.level) info.append(el('span', 'c-level', `${'★'.repeat(c.level)}${'☆'.repeat(5 - c.level)} · ${c.greenLabel}`));
     if (NEW_COURSES.includes(id)) b.append(el('span', 'c-new', 'NEW'));
     b.append(img, info);
+    if (id !== 'mini') b.appendChild(mapLink(id));
     b.onclick = () => { if (!host) return; sfx.click(); emit('room:settings', { ...set, course: id }); };
     courses.appendChild(b);
   }
@@ -282,7 +306,7 @@ function renderLobby() {
   }
   setAttract(set.course === 'rotate' ? null : set.course);
 }
-function inviteUrl() { return `${location.origin}/r/${S.room.code}`; }
+function inviteUrl() { return S.room?.tour ? `${location.origin}/t/${S.room.tour.id}` : `${location.origin}/r/${S.room.code}`; }
 function copied(msg = 'Link copied! Paste it in your group chat 🎉') {
   const d = el('div', 'copied', msg); document.body.appendChild(d); setTimeout(() => d.remove(), 2200);
 }
@@ -438,6 +462,8 @@ function startHoleClient(h, rejoin = false) {
   recommendClub();
   // flyover: show whole hole, then zoom to your ball
   R.fitHole(); R.snap();
+  // connected courses: the camera walks in from the previous green (or the clubhouse) to the new tee
+  if (S.hole.prop?.prevGreen && (!rejoin || serverNow() < S.startAt)) { const [px, py] = S.hole.prop.prevGreen; R.cam = { x: px, y: py, s: Math.min(6, R.target.s * 2.6) }; }
   if (!rejoin || serverNow() < S.startAt) showIntro();
   renderHud();
 }
@@ -465,7 +491,7 @@ function showIntro() {
   else meta = `<span>Par ${h.par}</span><span>${h.yards} yd</span>${h.mini ? '' : `<span>🌬️ ${w} mph</span>`}${h.elev ? `<span>⛰️ ${h.elev} yd drop</span>` : ''}`;
   if (gw) meta += `<span>⛳ ${gw.speed} · ${gw.firm} · ${gw.moist} greens</span>`;
   const cr = S.room?.cup?.round, cf = cr && CUP_FORMATS[cr.format];
-  const top = cf ? `${cf.icon} ${cf.name.toUpperCase()} · ${cf.ctp || cf.drive ? 'ATTEMPT' : 'HOLE'} ${S.holeIdx + 1} OF ${S.holeCount}` : h.drive ? 'LONGEST DRIVE' : mode === 'ctp' ? 'CLOSEST TO THE PIN' : `HOLE ${S.holeIdx + 1} OF ${S.holeCount}`;
+  const top = cf ? `${cf.icon} ${cf.name.toUpperCase()} · ${cf.ctp || cf.drive ? 'ATTEMPT' : 'HOLE'} ${S.holeIdx + 1} OF ${S.holeCount}` : h.drive ? 'LONGEST DRIVE' : mode === 'ctp' ? 'CLOSEST TO THE PIN' : mode === 'tournament' ? `${S.room?.tour?.name || 'TOURNAMENT'} · HOLE ${h.num}` : `HOLE ${S.holeIdx + 1} OF ${S.holeCount}`;
   const myM = cf && myMatch();
   const vs = myM ? `<div class="i-vs">${teamNames(myM.red, 'R')} <i>vs</i> ${teamNames(myM.blue, 'B')}</div>` : '';
   intro.innerHTML = `<div class="i-hole">${top}</div><div class="i-name">${h.real && !/^Hole \d/.test(h.name) ? `${h.num}. ` : ''}${esc(h.name)}</div><div class="i-meta">${meta}</div>${h.real && h.note ? `<div class="i-note">${esc(h.note)}</div>` : ''}${vs}${S.double ? '<div class="i-double">⚡ FINAL HOLE — DOUBLE POINTS ⚡</div>' : ''}`;
@@ -945,6 +971,7 @@ function camTick(dt) { // held keys glide the view
   for (const k of CAM.keys) if (map[k]) camMove(map[k], Math.min(0.05, dt * (map[k] === 'in' || map[k] === 'out' ? 0.7 : 1.1)));
 }
 function renderCamPad() {
+  renderViews();
   const pad = $('#campad'); if (!pad) return;
   pad.classList.toggle('hidden', S.screen !== 'game' || !S.hole);
   pad.classList.toggle('free', S.camMode === 'free');
@@ -1028,7 +1055,58 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => CAM.keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', () => CAM.keys.clear());
 function togglePad() { const p = $('#campad'); if (window.innerWidth >= 900) p.classList.toggle('closed'); else p.classList.toggle('open'); }
+// ---- views & the full-course map ----
+let CMAP = null;
+function openCourseMap(courseId, current = -1) {
+  if (!isConnected(courseId)) { copied('This course is not laid out as a single property.'); return; }
+  const box = $('#cmap'); box.classList.remove('hidden');
+  if (!CMAP) CMAP = new CourseMap($('#cmap-cv'));
+  const c = COURSES[courseId];
+  $('#cmap-title').textContent = `${c.emoji} ${c.name}`;
+  $('#cmap-sub').textContent = c.real ? `${c.location} · 18 holes · Par ${c.par} · drag to move, scroll / pinch to zoom` : '18 holes on one property · drag to move, scroll / pinch to zoom';
+  const balls = current >= 0 ? [...S.balls.values()].filter((b) => !b.hidden).map((b) => ({ x: b.x, y: b.y, color: b.color })) : [];
+  requestAnimationFrame(() => {
+    CMAP.open(courseId, current, balls);
+    const hl = $('#cmap-holes'); hl.innerHTML = '';
+    const all = el('button', 'sel', 'All'); all.onclick = () => { CMAP.fit(); CMAP.draw(); }; hl.appendChild(all);
+    for (let i = 0; i < 18; i++) { const b = el('button', i === current ? 'cur' : '', String(i + 1)); b.onclick = () => CMAP.focusHole(i); hl.appendChild(b); }
+  });
+}
+function mapLink(id) {
+  const a = el('span', 'c-map', '🗺️ Course map'); a.title = 'See all 18 holes on the property';
+  a.onclick = (e) => { e.stopPropagation(); openCourseMap(id); };
+  if (!isConnected(id)) a.style.display = 'none';
+  return a;
+}
+function currentCourseId() { const h = S.hole; if (!h) return S.room?.settings?.course; return (h.id || '').split('-')[0] in COURSES ? h.id.split('-')[0] : S.room?.settings?.course; }
+function setView(v) {
+  if (!S.hole || S.screen !== 'game') return;
+  const h = S.hole, T = R.target;
+  if (v === 'play') camReset();
+  else if (v === 'green') toggleGreenZoom(S.camMode !== 'green');
+  else if (v === 'hole') { if (S.camMode === 'green') toggleGreenZoom(false); if (S.camMode !== 'overview') $('#btn-view').click(); }
+  else if (v === 'course') openCourseMap(currentCourseId(), S.holeIdx);
+  else if (v === 'elev') { camFree(false); const b = myBall() || h.tee; T.x = (b.x * 0.6 + h.pin.x * 0.4); T.y = (b.y * 0.6 + h.pin.y * 0.4); T.s = T.s / 1.9; clampCam(); }
+  else if (v === 'fwd') { // each tap moves the view a stage further: landing area → approach → green
+    camFree(false);
+    const d = Math.hypot(h.pin.x - T.x, h.pin.y - T.y);
+    if (d < 12) { T.x = h.pin.x; T.y = h.pin.y; T.s = Math.max(T.s, 7); }
+    else { const k = Math.min(1, 110 / d); T.x += (h.pin.x - T.x) * Math.max(0.35, k); T.y += (h.pin.y - T.y) * Math.max(0.35, k); T.s = Math.max(T.s, Math.min(4.5, R.h / 260)); }
+    clampCam();
+  }
+  renderViews(v); sfx.click();
+}
+function renderViews(active) {
+  const m = active || (S.camMode === 'green' ? 'green' : S.camMode === 'overview' ? 'hole' : S.camMode === 'free' ? S._lastView || 'free' : 'play');
+  if (active) S._lastView = active;
+  for (const b of document.querySelectorAll('#views button')) b.classList.toggle('sel', b.dataset.v === m);
+  const course = $('#views [data-v="course"]'); if (course) course.classList.toggle('hidden', !isConnected(currentCourseId()));
+}
 function initCamPad() {
+  for (const b of document.querySelectorAll('#views button')) b.onclick = () => setView(b.dataset.v);
+  $('#cmap-x').onclick = () => $('#cmap').classList.add('hidden');
+  $('#cmap').addEventListener('pointerdown', (e) => { if (e.target.id === 'cmap') $('#cmap').classList.add('hidden'); });
+  $('#m-map').onclick = () => { $('#menu').classList.add('hidden'); openCourseMap(currentCourseId(), S.screen === 'game' ? S.holeIdx : -1); };
   $('#cp-toggle').onclick = () => { togglePad(); sfx.click(); };
   $('#cp-hand').onclick = () => { CAM.hand = !CAM.hand; if (CAM.hand) camFree(false); renderCamPad(); sfx.click(); zoomHint(CAM.hand ? 'Drag mode: drag to move the view · tap ✋ again to aim' : 'Tap the course to aim'); };
   $('#cp-reset').onclick = () => { camReset(); sfx.click(); };
@@ -1077,10 +1155,10 @@ function renderHud() {
   renderCupBar();
   const mb = myBall(), key = mb ? `${mb.id}:${mb.x}:${mb.y}` : null;
   if (key !== S._lastBallKey) { const first = !S._lastBallKey; S._lastBallKey = key; if (!S.clubManual) recommendClub(); if (mb && !mb.anim && !first) frameCamera(); }
-  $('#hp-num').textContent = h.drive || mode === 'ctp' ? `R${h.num}` : S.holeIdx + 1;
+  $('#hp-num').textContent = h.drive || mode === 'ctp' ? `R${h.num}` : mode === 'tournament' ? h.num : S.holeIdx + 1;
   $('#hp-num').style.fontSize = h.drive || mode === 'ctp' ? '15px' : '20px';
   $('#hp-name').textContent = h.drive ? 'Longest Drive' : mode === 'ctp' ? `Closest to the Pin` : h.name;
-  $('#hp-meta').textContent = h.drive ? `Round ${h.num} of ${S.holeCount}` : mode === 'ctp' ? `Round ${h.num}/${S.holeCount} · ${Math.round(Math.hypot(h.pin.x - h.tee.x, h.pin.y - h.tee.y))} yd` : `Par ${h.par} · ${h.yards} yd · ${S.holeIdx + 1}/${S.holeCount}`;
+  $('#hp-meta').textContent = h.drive ? `Round ${h.num} of ${S.holeCount}` : mode === 'ctp' ? `Round ${h.num}/${S.holeCount} · ${Math.round(Math.hypot(h.pin.x - h.tee.x, h.pin.y - h.tee.y))} yd` : mode === 'tournament' ? `Par ${h.par} · ${h.yards} yd · ${S.room?.tour?.session === 'playoff' ? 'playoff' : `R${S.room?.tour?.round || ''} · ${S.holeIdx + 1}/${S.holeCount} here`}` : `Par ${h.par} · ${h.yards} yd · ${S.holeIdx + 1}/${S.holeCount}`;
   const cr = S.room.cup?.round;
   if (cr) {
     const f = CUP_FORMATS[cr.format];
@@ -1143,6 +1221,7 @@ function renderShotInfo() {
     if (msg) { const e = el('span', 'cup-msg', msg); wrap.appendChild(e); return; }
     if (p.ball?.shared && !p.ball.done) wrap.appendChild(el('span', 'cup-msg mine', '🔁 Your shot!'));
   }
+  if (S.room?.tour && p && !p.ball) { wrap.appendChild(el('span', 'cup-msg', p.late ? '⏳ You joined mid-hole — your missing holes come up at the end of the session' : '👀 You already have a score for this hole — watching')); return; }
   if (!p?.ball || !b || p.ball.done) return;
   const surf = surfaceAt(S.hole, b.x, b.y);
   const d = Math.round(Math.hypot(S.hole.pin.x - b.x, S.hole.pin.y - b.y));
@@ -1193,7 +1272,7 @@ function clubEstimate(id) {
   return v;
 }
 function scoreText(p, mode) {
-  if (mode === 'classic' || mode === 'mini') {
+  if (isStroke(mode)) {
     const toPar = S.room.standings.find((s) => s.pid === p.id)?.toPar ?? 0;
     return fmtToPar(toPar);
   }
@@ -1221,7 +1300,7 @@ function renderBoard() {
     const dot = el('span', 'dot'); dot.style.background = p.avatar.color;
     const scoreTxt = scoreText(p, mode);
     const sc = el('span', 'bs', scoreTxt);
-    if (mode === 'classic' || mode === 'mini') sc.className = 'bs ' + (scoreTxt.startsWith('-') ? 'under' : scoreTxt === 'E' ? 'even' : 'over');
+    if (isStroke(mode)) sc.className = 'bs ' + (scoreTxt.startsWith('-') ? 'under' : scoreTxt === 'E' ? 'even' : 'over');
     const status = !p.connected ? '💤' : p.ball?.done ? (p.ball.dnf ? '😬' : '✅') : p.ball ? `${p.ball.strokes}` : '';
     row.append(el('span', 'rk', s.rank), dot, el('span', 'bn', p.name), sc, el('span', 'st', status));
     board.appendChild(row);
@@ -1275,7 +1354,7 @@ function showHoleEnd(d) {
   const ov = $('#holeend'); ov.innerHTML = '';
   const card = el('div', 'ov-card' + (d.results.length > 10 ? ' many' : ''));
   const h = S.hole;
-  card.append(el('div', 'ov-title', h.drive ? `Round ${h.num} results` : mode === 'ctp' ? `Round ${h.num} results` : `Hole ${d.holeIdx + 1} complete`));
+  card.append(el('div', 'ov-title', h.drive ? `Round ${h.num} results` : mode === 'ctp' ? `Round ${h.num} results` : `Hole ${mode === 'tournament' ? h.num : d.holeIdx + 1} complete`));
   card.append(el('div', 'ov-sub', d.last ? 'Final results coming up…' : `Next ${h.drive || mode === 'ctp' ? 'round' : 'hole'} in a few seconds`));
   const resBy = new Map(d.results.map((r) => [r.pid, r]));
   const list = el('div', 'res-list'); card.append(list);
@@ -1289,7 +1368,7 @@ function showHoleEnd(d) {
     if (mode === 'battle' && r.pts !== undefined) lab = `${r.label} · +${r.pts}`;
     if (mode === 'ctp' && r.pts !== undefined) lab = `${r.dist === null ? 'No score' : r.dist === 0 ? 'ACE!' : r.dist < 10 ? Math.round(r.dist * 3) + ' ft' : r.dist + ' yd'} · +${r.pts}`;
     const labEl = el('span', 'lab ' + labelClass(r.label), lab);
-    const tot = mode === 'classic' || mode === 'mini' ? fmtToPar(s.toPar) : mode === 'longest' ? `${s.best}y` : `${s.points}`;
+    const tot = isStroke(mode) ? fmtToPar(s.toPar) : mode === 'longest' ? `${s.best}y` : `${s.points}`;
     row.append(labEl, el('span', 'tot', tot));
     list.append(row);
   });
@@ -1351,7 +1430,7 @@ function showFinal(res) {
   store.set('bb-history', hist.slice(0, 25));
 }
 function finalScore(s, mode) {
-  if (mode === 'classic' || mode === 'mini') return `${s.total} (${fmtToPar(s.toPar)})`;
+  if (isStroke(mode)) return `${s.total} (${fmtToPar(s.toPar)})`;
   if (mode === 'longest') return `${s.best} yd`;
   return `${s.points} pts`;
 }
@@ -1362,14 +1441,14 @@ function scorecardEl(res) {
   let html = '<table><tr><th>Player</th>';
   for (let i = 0; i < n; i++) html += `<th>${i + 1}</th>`;
   html += '<th>Tot</th></tr>';
-  if (mode === 'classic' || mode === 'mini' || mode === 'battle') { html += '<tr><td>Par</td>' + res.pars.map((p) => `<td>${p}</td>`).join('') + `<td>${res.pars.reduce((a, b) => a + b, 0)}</td></tr>`; }
+  if (isStroke(mode) || mode === 'battle') { html += '<tr><td>Par</td>' + res.pars.map((p) => `<td>${p}</td>`).join('') + `<td>${res.pars.reduce((a, b) => a + b, 0)}</td></tr>`; }
   for (const s of res.standings) {
     const p = res.players.find((x) => x.id === s.pid);
     html += `<tr><td>${esc(p.name)}</td>`;
     for (let i = 0; i < n; i++) {
       const hd = p.holeData[i] || {};
       let v = '—', cls = '';
-      if (mode === 'classic' || mode === 'mini') { v = p.scores[i] ?? '—'; if (typeof v === 'number') cls = v < res.pars[i] ? 'sc-b' : ''; if (v === 1) cls = 'sc-e'; }
+      if (isStroke(mode)) { v = p.scores[i] ?? '—'; if (typeof v === 'number') cls = v < res.pars[i] ? 'sc-b' : ''; if (v === 1) cls = 'sc-e'; }
       else if (mode === 'battle') v = hd.dnf || hd.pts === undefined ? '—' : `+${hd.pts}`;
       else if (mode === 'ctp') v = hd.dist === null || hd.dist === undefined ? '✗' : hd.dist === 0 ? 'ACE' : hd.dist < 10 ? `${Math.round(hd.dist * 3)}'` : `${hd.dist}y`;
       else if (mode === 'longest') v = hd.yards ? `${hd.yards}` : 'F';
@@ -1389,7 +1468,7 @@ socket.on('connect', async () => {
   $('#conn').classList.add('hidden');
   // silently rejoin after a refresh / network blip — straight away, then sync the clock
   const sess = store.get('bb-session', null);
-  if (sess && Date.now() - sess.t < 12 * 3600_000 && (!S.invite || S.invite === sess.code)) {
+  if (sess && Date.now() - sess.t < 12 * 3600_000 && (!S.invite || S.invite === sess.code) && !(location.pathname.startsWith('/t/') && !S.room)) {
     let ok = await joinRoom(sess.code, sess.token);
     if (!ok) { await new Promise((r) => setTimeout(r, 1200)); ok = await joinRoom(sess.code, sess.token); }
     if (!ok) store.del('bb-session');
@@ -1424,7 +1503,7 @@ socket.on('hole:end', (d) => {
   setTimeout(() => { if (S.room?.phase === 'holeEnd' || S.room?.phase === 'finished') showHoleEnd(d); }, 600);
   if (d.last) return;
 });
-socket.on('game:end', (res) => { if (S.hole) cheer(3, S.hole.pin.x, S.hole.pin.y, 7); setTimeout(() => (res.cup ? showCupFinal(res) : showFinal(res)), res.cup ? 300 : 1200); }); // the winner: standing ovation
+socket.on('game:end', (res) => { if (res.tour) { $('#holeend').classList.add('hidden'); setTimeout(() => TOUR.afterSession(res), 900); return; } if (S.hole) cheer(3, S.hole.pin.x, S.hole.pin.y, 7); setTimeout(() => (res.cup ? showCupFinal(res) : showFinal(res)), res.cup ? 300 : 1200); }); // the winner: standing ovation
 socket.on('cup:draft', (e) => onDraftEvent(e));
 socket.on('cup:teams', (t) => { stopDraftClock(); show('game'); S.hole = null; $('#screen-game').classList.add('nohole'); showReveal(t); });
 socket.on('cup:round', (r) => { show('game'); S.hole = null; $('#screen-game').classList.add('nohole'); renderCupBar(); showRoundIntro(r); });
@@ -1976,8 +2055,11 @@ function resumeCupOverlay() {
 // =====================================================================
 // BOOT
 // =====================================================================
+let TOUR = null;
 async function boot() {
   initHome(); initLobby(); initSocial(); initCamPad();
+  TOUR = initTournaments({ $, el, esc, emit, socket, store, profile, show, enterRoom, toast: copied, COURSES, REAL_COURSES, FULL_COURSES, confetti, sfx,
+    sessionRoom: () => (S.room?.tour ? S.room : null), backToRoom: () => { show('lobby'); renderLobby(); }, leaveRoom });
   if (location.search.includes('bbdebug')) window.__bb = { S, canShoot, me, myBall, R, emit, get swing() { return swing; } }; // used by automated browser tests
   const m = location.pathname.match(/^\/(?:r|join)\/([A-Za-z0-9]{5})/) || location.search.match(/[?&]room=([A-Za-z0-9]{5})/);
   if (m) {

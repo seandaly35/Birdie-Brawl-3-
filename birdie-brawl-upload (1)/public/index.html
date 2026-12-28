@@ -25,6 +25,13 @@
 </head>
 <body>
   <canvas id="game"></canvas>
+  <div class="cmap hidden" id="cmap" role="dialog" aria-label="Course map">
+    <div class="cmap-box">
+      <div class="cmap-head"><b id="cmap-title">Course map</b><small id="cmap-sub"></small><button class="cmap-x" id="cmap-x" aria-label="Close">✕</button></div>
+      <canvas id="cmap-cv"></canvas>
+      <div class="cmap-holes" id="cmap-holes"></div>
+    </div>
+  </div>
 
   <!-- ============ HOME ============ -->
   <section id="screen-home" class="screen active">
@@ -66,6 +73,7 @@
         <div id="home-actions">
           <button class="btn btn-primary btn-xl" id="btn-join-invite" hidden>Join Game ⛳</button>
           <button class="btn btn-primary btn-xl" id="btn-create">Create Private Room</button>
+          <button class="btn btn-secondary btn-tours" id="btn-tours">🏆 Tournaments <small>multi-round · cut · saved leaderboard</small></button>
           <div class="or"><span>or join with a code</span></div>
           <form class="join-row" id="join-form">
             <input id="code-input" maxlength="5" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" inputmode="text" />
@@ -79,6 +87,14 @@
         <button class="pill" data-open="records">🏆 Records</button>
         <button class="pill" data-open="history">📜 My matches</button>
       </nav>
+    </div>
+  </section>
+
+  <!-- ============ TOURNAMENTS ============ -->
+  <section id="screen-tour" class="screen">
+    <div class="tour-wrap">
+      <div class="tour-top card"><button class="icon-btn" id="tour-back" aria-label="Back">✕</button><h2 id="tour-title">🏆 Tournaments</h2></div>
+      <div id="tour-body"></div>
     </div>
   </section>
 
@@ -102,6 +118,7 @@
           <div class="players" id="players"></div>
           <div class="cup-teams hidden" id="cup-teams"></div>
         </div>
+        <div class="card tour-lobby hidden" id="tour-lobby"></div>
         <div class="card settings-card">
           <div class="card-title">Game <span class="host-note" id="host-note"></span></div>
           <div class="modes" id="modes"></div>
@@ -159,6 +176,14 @@
       </div>
     </div>
     <div class="emote-pop hidden" id="emote-pop"></div>
+    <div class="views" id="views" aria-label="Views">
+      <button data-v="play" title="Standard playing view (R)">🎯<span>Play</span></button>
+      <button data-v="elev" title="Elevated view: see more of the hole">🔭<span>Elevated</span></button>
+      <button data-v="fwd" title="Move the view down the hole: landing area, approach, green (keep tapping)">⏩<span>Forward</span></button>
+      <button data-v="green" title="Green inspection: pin, contours, slopes, bunkers (Z)">⛳<span>Green</span></button>
+      <button data-v="hole" title="The whole hole, tee to green (V)">🗺️<span>Hole</span></button>
+      <button data-v="course" title="The whole course: all 18 holes and how they connect">🏞️<span>Course</span></button>
+    </div>
     <div class="campad" id="campad" aria-label="Camera controls">
       <button class="cp-toggle" id="cp-toggle" title="Move the camera (C) — moving it never changes your aim">🎥</button>
       <div class="cp-body">
@@ -192,6 +217,7 @@
     <div class="sheet-card">
       <button class="sheet-btn" id="m-sound">🔊 Sound: On</button>
       <button class="sheet-btn" id="m-crowd">🏟️ Crowd noise: On</button>
+      <button class="sheet-btn" id="m-map">🏞️ Full course map</button>
       <button class="sheet-btn" id="m-hand">🏌️ Golfer: Right-handed</button>
       <button class="sheet-btn" id="m-invite">🔗 Copy invite link</button>
       <button class="sheet-btn" id="m-howto">❓ How to play</button>

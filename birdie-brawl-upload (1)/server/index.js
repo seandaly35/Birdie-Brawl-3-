@@ -7,6 +7,7 @@ import { Server } from 'socket.io';
 import { RoomManager, MAX_PLAYERS } from './game.js';
 import { records } from './records.js';
 import { COURSES } from '../shared/courses.js';
+import { tours, publicView, summary } from './tournaments.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -48,6 +49,16 @@ const io = new Server(server, {
   connectionStateRecovery: { maxDisconnectionDuration: 2 * 60_000 },
 });
 const manager = new RoomManager(io);
+// every change to a tournament is pushed to everyone watching it, and to its live session rooms
+tours.onChange((T, events) => {
+  const ch = `tour:${T.id}`;
+  if (events.some((e) => e.type === 'deleted')) { io.to(ch).emit('tour:deleted', { id: T.id }); return; }
+  clearTimeout(T._push);
+  T._push = setTimeout(() => io.to(ch).emit('tour:update', { ...publicView(T), sessions: sessionsOf(T.id) }), 60);
+  const big = events.filter((e) => ['cut', 'roundStart', 'roundEnd', 'playoff', 'complete', 'restart'].includes(e.type));
+  if (big.length) io.to(ch).emit('tour:event', { id: T.id, events: big });
+  for (const r of manager.rooms.values()) if (r.tour === T.id) r.broadcastState();
+});
 
 app.get('/healthz', (_req, res) => res.json({ ok: true, rooms: manager.rooms.size }));
 app.get('/api/records', (_req, res) => {
@@ -59,8 +70,18 @@ app.get('/api/room/:code', (req, res) => {
   if (!r) return res.status(404).json({ ok: false });
   res.json({ ok: true, code: r.code, phase: r.phase, players: r.playersList().map((p) => p.name), settings: r.settings, full: r.players.size >= MAX_PLAYERS, max: MAX_PLAYERS });
 });
-// invite links: /r/ABCDE
+app.get('/api/tour/:id', (req, res) => {
+  const T = tours.get(req.params.id);
+  if (!T) return res.status(404).json({ ok: false });
+  res.json({ ok: true, ...summary(T) });
+});
+// invite links: /r/ABCDE (rooms) and /t/ABCDEF (tournaments)
 app.get(['/r/:code', '/join/:code'], sendIndex);
+app.get('/t/:tcode', sendIndex);
+
+// live tournament sessions (rooms playing a round right now)
+const sessionsOf = (id) => [...manager.rooms.values()].filter((r) => r.tour === id && r.connectedPlayers().length)
+  .map((r) => ({ code: r.code, phase: r.phase, players: r.connectedPlayers().map((p) => p.name), hole: r.phase === 'playing' || r.phase === 'holeEnd' ? (r.tourQueue?.[r.holeIdx] ?? null) : null, full: r.players.size >= MAX_PLAYERS }));
 
 io.on('connection', (socket) => {
   const ctx = () => {
@@ -76,9 +97,10 @@ io.on('connection', (socket) => {
 
   socket.on('time', (cb) => ack(cb, Date.now()));
 
-  const enter = (room, data, cb) => {
+  const enter = (room, data, cb, hook) => {
     const res = room.addPlayer(socket, data || {});
     if (res.error) return ack(cb, { ok: false, error: res.error });
+    hook?.(res.player);
     // leave any previous room
     if (socket.data.code && socket.data.code !== room.code) {
       const old = manager.get(socket.data.code);
@@ -104,6 +126,7 @@ io.on('connection', (socket) => {
   socket.on('room:join', (data, cb) => {
     const room = manager.get(data?.code);
     if (!room) return ack(cb, { ok: false, error: 'Room not found. Check the code — rooms close after everyone leaves.' });
+    if (room.tour && !(data?.token && room.playersList().some((p) => p.token === data.token))) return ack(cb, { ok: false, error: 'That is a tournament session — open the tournament and press Play.' });
     enter(room, data, cb);
   });
   socket.on('room:leave', wrap(() => {
@@ -149,6 +172,90 @@ io.on('connection', (socket) => {
     if (process.env.BB_FAST !== '1' || !room) return 'Not available';
     room.exact = true;
   }));
+
+  // ---------------- tournaments ----------------
+  const tw = (fn) => (d, cb) => { try { ack(cb, fn(d || {})); } catch (e) { console.error(e); ack(cb, { ok: false, error: 'Server error' }); } };
+  const watch = (T) => { for (const r of socket.rooms) if (r.startsWith('tour:') && r !== `tour:${T.id}`) socket.leave(r); socket.join(`tour:${T.id}`); };
+  const meOf = (T, p) => (p ? { pid: p.id, name: p.name, status: p.status, pending: tours.pending(T, p), host: p.id === T.hostPid } : null);
+  const view = (T) => ({ ...publicView(T), sessions: sessionsOf(T.id) });
+  const isHost = (T, d) => tours.isHost(T, d.hostKey) || (!!d.key && tours.auth(T, { key: d.key }).player?.id === T.hostPid && !!T.hostPid);
+  socket.on('tour:create', tw((d) => {
+    if (tours.all().filter((t) => t.status !== 'complete').length > 400) return { ok: false, error: 'Too many tournaments running — try again later.' };
+    const { T, hostKey, entry } = tours.create(d.settings, d.play === false ? null : { name: d.name, color: d.color });
+    if (entry && !entry.ok) return { ok: false, error: entry.error };
+    watch(T);
+    return { ok: true, id: T.id, hostKey, key: entry?.key || null, pin: entry?.pin || null, view: view(T), me: meOf(T, entry?.player) };
+  }));
+  socket.on('tour:view', tw((d) => {
+    const T = tours.get(d.id);
+    if (!T) return { ok: false, error: 'Tournament not found. Check the code.' };
+    watch(T);
+    const p = d.key ? tours.auth(T, { key: d.key }).player : null;
+    return { ok: true, view: view(T), me: meOf(T, p), host: isHost(T, d) };
+  }));
+  socket.on('tour:enter', tw((d) => {
+    const T = tours.get(d.id);
+    if (!T) return { ok: false, error: 'Tournament not found.' };
+    const already = d.key ? tours.auth(T, { key: d.key }).player : null;
+    if (already) return { ok: true, key: d.key, me: meOf(T, already), view: view(T), already: true }; // no double entries
+    const r = tours.register(T, { name: d.name, color: d.color });
+    if (!r.ok) return { ok: false, error: r.error };
+    watch(T);
+    return { ok: true, key: r.key, pin: r.pin, me: meOf(T, r.player), view: view(T) };
+  }));
+  socket.on('tour:rejoin', tw((d) => {
+    const T = tours.get(d.id);
+    const r = tours.auth(T, { name: d.name, pin: d.pin });
+    if (!r.player) return { ok: false, error: r.error };
+    watch(T);
+    return { ok: true, key: r.key, me: meOf(T, r.player), view: view(T), host: r.player.id === T.hostPid };
+  }));
+  socket.on('tour:list', tw((d) => ({ ok: true, list: (Array.isArray(d.ids) ? d.ids.slice(0, 50) : []).map((id) => tours.get(id)).filter(Boolean).map(summary) })));
+  socket.on('tour:host', tw((d) => {
+    const T = tours.get(d.id);
+    if (!T) return { ok: false, error: 'Tournament not found.' };
+    if (!isHost(T, d)) return { ok: false, error: 'Only the tournament host can do that.' };
+    let err = null;
+    switch (d.action) {
+      case 'settings': { const r = tours.updateSettings(T, d.settings || {}); err = r.error; break; }
+      case 'close': err = tours.closeRound(T); break;
+      case 'restart': tours.restart(T); break;
+      case 'delete': tours.remove(T); return { ok: true, deleted: true };
+      case 'remove': err = tours.removePlayer(T, String(d.pid || '')); break;
+      case 'reinstate': err = tours.reinstate(T, String(d.pid || '')); break;
+      case 'resolve': err = tours.resolveTie(T, d.how === 'share' ? 'share' : 'countback'); break;
+      default: err = 'Unknown action.';
+    }
+    return err ? { ok: false, error: err } : { ok: true, view: view(T) };
+  }));
+  socket.on('tour:play', (d, cb) => {
+    try {
+      const T = tours.get(d?.id);
+      if (!T) return ack(cb, { ok: false, error: 'Tournament not found.' });
+      const a = tours.auth(T, { key: d.key });
+      if (!a.player) return ack(cb, { ok: false, error: a.error });
+      const P = a.player;
+      if (T.status === 'complete') return ack(cb, { ok: false, error: 'This tournament is over.' });
+      if (P.status === 'cut') return ack(cb, { ok: false, error: 'You missed the cut — your scores stay on the leaderboard.' });
+      if (P.status !== 'active') return ack(cb, { ok: false, error: 'You are no longer in this tournament.' });
+      const live = [...manager.rooms.values()].filter((r) => r.tour === T.id);
+      const mine = live.find((r) => r.playersList().some((p) => p.tourPid === P.id));
+      if (mine) { const ex = mine.playersList().find((p) => p.tourPid === P.id); return enter(mine, { name: P.name, avatar: d.avatar, token: ex.token }, cb); }
+      if (!tours.pending(T, P).length && T.status !== 'playoff') return ack(cb, { ok: false, error: `You have finished round ${T.round}. The next round opens when every player is in.` });
+      if (T.status === 'playoff' && !T.playoff.alive.includes(P.id)) return ack(cb, { ok: false, error: 'Only the tied players are in the playoff — watch the leaderboard!' });
+      const asked = d.room ? manager.get(d.room) : null;
+      let room = asked?.tour === T.id && asked.players.size < MAX_PLAYERS ? asked
+        : live.find((r) => r.phase === 'lobby' && r.connectedPlayers().length && r.players.size < MAX_PLAYERS);
+      if (!room) {
+        room = manager.create();
+        if (!room) return ack(cb, { ok: false, error: 'Server is busy, try again soon.' });
+        room.tour = T.id;
+        room.settings = { mode: 'tournament', course: T.course, holes: T.holes, tour: T.id };
+      }
+      enter(room, { name: P.name, avatar: d.avatar }, cb, (p) => { p.tourPid = P.id; });
+    } catch (e) { console.error(e); ack(cb, { ok: false, error: 'Server error' }); }
+  });
+
   socket.on('emote', wrap((e) => { const { room, pid } = ctx(); if (room) room.emote(pid, e); }));
   // PRIVATE AIMING: aim direction, power, club and meters never leave the shooter's device.
   // Others only learn that someone is "lining up" — no data about the shot.

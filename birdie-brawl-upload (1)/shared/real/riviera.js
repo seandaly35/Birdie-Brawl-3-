@@ -1,0 +1,58 @@
+// Layout based on The Riviera Country Club (Pacific Palisades, California): tournament scorecard
+// (7,322 yd, par 71) and published hole-by-hole guides. The barranca, bunkers and green shapes
+// are hand-placed approximations — no survey or GPS data was used.
+const EUC = { off: 32, depth: 26, every: 11, kind: 'elm', p: 0.7, r: 6, h: 22 };
+const SYC = { off: 30, depth: 22, every: 13, kind: 'oak', p: 0.5, r: 6, h: 18 };
+const barranca = (d, span = 80, ang = 0) => ({ k: 'creek', d, span, wd: 8, wig: 2.5, dry: true, ang });
+const sideBarranca = (side, from, to, off = 26) => ({ from, to, off: side * off, w: 10, s: 'waste' });
+export default {
+  id: 'r_riviera', name: 'Santa Monica Canyon Club', emoji: '🎬', seed: 2909, level: 5, real: true,
+  location: 'Pacific Palisades, Los Angeles, California, USA', par: 71, yards: 7322, tees: 'Tournament',
+  sig: { hole: 10, text: 'The 10th — a 315-yard drivable par 4 with a tiny, angled green: one of the great short par 4s' },
+  blurb: 'A canyon-floor classic: kikuyu grass, eucalyptus, a dry barranca that winds through the property, the drivable 10th, the bunker in the middle of the 6th green and the amphitheatre 18th.',
+  wind: [2, 12], greenDecel: 1.0, greenLabel: 'Poa annua (firm & fast)',
+  greens: { stimp: [12, 13], firm: [1.1, 1.3], moist: [0.1, 0.3] },
+  relief: { max: 2.8 }, fw: 30, base: 'rough',
+  trees: [{ ...EUC, s: -1 }, { ...SYC, s: 1 }],
+  holes: [
+    { name: 'Hole 1', par: 5, yds: 503, elev: 12, legs: [[280, 0], [223, 6]], hill: [{ from: 0, to: 220, m: 2.6 }], waste: [sideBarranca(1, 200, 503)],
+      g: { w: 22, d: 26, tilt: [0, 1.1], b: [[-60, 15, 12, 6], [80, 15, 12, 6]] }, note: 'Drive from the elevated tee beside the clubhouse down to the canyon floor; a reachable par 5.' },
+    { name: 'Hole 2', par: 4, yds: 471, legs: [[280, 0], [191, -6]], waste: [sideBarranca(-1, 60, 400, 22)], fb: [[275, 18, 20, 9]],
+      g: { w: 20, d: 26, tilt: [0, 1.3], b: [[0, 15, 18, 7], [-70, 14, 10, 5]] }, note: 'Long par 4 with the barranca along the left and bunkers in front of the green.' },
+    { name: 'Hole 3', par: 4, yds: 434, legs: [[260, 0], [174, -4]], fb: [[260, 18, 20, 9], [270, -18, 16, 8]],
+      g: { w: 20, d: 24, tilt: [0, 1.3], b: [[-50, 14, 12, 6], [60, 14, 12, 6]] }, note: 'Bunkers each side of the drive; sloping green.' },
+    { name: 'Hole 4', par: 3, yds: 236, g: { w: 26, d: 26, tilt: [-40, 1.3], b: [[-30, 17, 22, 9]] },
+      note: 'Long par 3 with a huge bunker short-left; often called one of the best par 3s in golf.' },
+    { name: 'Hole 5', par: 4, yds: 434, legs: [[260, 0], [174, 8]], hill: [{ from: 200, to: 420, off: -10, side: 1, m: 2.6, w: 18 }], fb: [[250, 18, 16, 8]],
+      g: { w: 18, d: 24, tilt: [60, 1.3], b: [[90, 13, 10, 5]] }, note: 'A hillside left pushes balls right; green tucked beyond a mound.' },
+    { name: 'Hole 6', par: 3, yds: 199, sig: 'bunker', g: { w: 30, d: 28, tilt: [0, 1.0], inner: [[0, 5, 8, 6]], b: [[-90, 16, 12, 6], [170, 15, 10, 5]] },
+      note: 'The famous 6th: a bunker sits inside the front of the green, which wraps around it.' },
+    { name: 'Hole 7', par: 4, yds: 408, legs: [[240, 0], [168, 10]], waste: [sideBarranca(1, 30, 260, 22)],
+      g: { w: 18, d: 24, tilt: [0, 1.4], b: [[-60, 13, 12, 6], [60, 13, 10, 5]] }, note: 'Dogleg right with the barranca running up the right of the drive.' },
+    { name: 'Hole 8', par: 4, yds: 433, sig: 'split', legs: [[260, 0], [173, -6]], fw: [[30, 330, 22, -16], [30, 330, 22, 16], [330, 405, 30]], waste: [{ from: 40, to: 320, off: -4, w: 8, s: 'waste' }],
+      g: { w: 20, d: 24, tilt: [0, 1.2], b: [[-60, 14, 12, 6], [60, 14, 10, 5]] }, note: 'Two fairways split by the barranca: the left is shorter but tighter, the right is safer.' },
+    { name: 'Hole 9', par: 4, yds: 458, legs: [[270, 0], [188, -8]], fb: [[270, 18, 22, 9], [280, -18, 18, 8]],
+      g: { w: 20, d: 26, tilt: [0, 1.3], b: [[-40, 14, 12, 6], [50, 14, 12, 6]] }, note: 'Bunkers each side of the drive and an uphill approach.' },
+    { name: 'Hole 10', par: 4, yds: 315, sig: 'drivable', legs: [[200, 0], [115, 18]], fb: [[200, -22, 18, 8], [240, -16, 12, 6]],
+      g: { w: 26, d: 12, rot: -30, tilt: [-90, 1.2], b: [[-70, 10, 12, 6], [-20, 11, 10, 5], [150, 10, 10, 5]] },
+      note: 'Short par 4: drive at the narrow, diagonal green and risk the bunkers, or lay up left for a better angle.' },
+    { name: 'Hole 11', par: 5, yds: 583, legs: [[290, 0], [293, -8]], fb: [[290, 18, 22, 9]], trees: [{ ...SYC, off: 26, s: 1 }],
+      g: { w: 20, d: 26, tilt: [0, 1.2], b: [[-60, 14, 12, 6], [80, 14, 12, 6]] }, note: 'Par 5 lined by a wall of ivy and trees on the right.' },
+    { name: 'Hole 12', par: 4, yds: 479, legs: [[285, 0], [194, 4]], w: [barranca(445, 50)], tree1: [{ d: 455, off: 18, r: 8, h: 24, kind: 'oak' }], fb: [[280, -18, 20, 9]],
+      g: { w: 20, d: 24, tilt: [0, 1.3], b: [[-60, 14, 12, 6]] }, note: 'The barranca crosses in front of the green and a big sycamore overhangs the right.' },
+    { name: 'Hole 13', par: 4, yds: 459, legs: [[270, 0], [189, -14]], waste: [sideBarranca(-1, 150, 459, 22)], fb: [[270, 20, 18, 8]],
+      g: { w: 20, d: 24, tilt: [-60, 1.3], b: [[60, 14, 12, 6]] }, note: 'Dogleg left with the barranca all down the left.' },
+    { name: 'Hole 14', par: 3, yds: 192, g: { w: 24, d: 24, tilt: [0, 1.2], b: [[-40, 15, 14, 6], [40, 15, 14, 6], [180, 14, 10, 5]] },
+      note: 'Par 3 to a green ringed by bunkers.' },
+    { name: 'Hole 15', par: 4, yds: 487, legs: [[290, 0], [197, 6]], fb: [[280, -18, 22, 9], [295, 18, 18, 8]],
+      g: { w: 20, d: 28, tilt: [0, 1.4], ridge: 3, b: [[-60, 14, 12, 6], [60, 14, 12, 6]] }, note: 'Long par 4 with a ridge running through the green.' },
+    { name: 'Hole 16', par: 3, yds: 166, g: { w: 22, d: 22, tilt: [0, 1.4], b: [[-40, 14, 12, 6], [40, 14, 12, 6], [-130, 14, 10, 5], [130, 14, 10, 5]] },
+      note: 'Short par 3 to a green completely surrounded by bunkers.' },
+    { name: 'Hole 17', par: 5, yds: 590, legs: [[300, 0], [290, 4]], hill: [{ from: 300, to: 580, up: true, m: 1.6 }], fb: [[300, -18, 22, 9], [470, 16, 22, 8]],
+      g: { w: 20, d: 26, tilt: [0, 1.2], b: [[-70, 14, 12, 6], [80, 14, 10, 5]] }, note: 'Long par 5 that rarely gets reached in two.' },
+    { name: 'Hole 18', par: 4, yds: 475, sig: 'amphitheatre', legs: [[270, 0], [205, 14]], hill: [{ from: 200, to: 470, up: true, m: 2.6 }],
+      trees: [{ ...EUC, off: 24, s: 1 }], fb: [[260, -18, 16, 8]], g: { w: 22, d: 26, tilt: [0, 1.4], b: [[-60, 15, 12, 6]] },
+      lm: [{ kind: 'grandstand', green: true, back: 40, side: 0 }, { kind: 'clubhouse', green: true, back: 80, side: 0 }],
+      note: 'Blind uphill drive around a hillside of eucalyptus, then an approach into the natural amphitheatre below the clubhouse.' },
+  ],
+};

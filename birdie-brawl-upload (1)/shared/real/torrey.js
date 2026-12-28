@@ -1,0 +1,58 @@
+// Layout based on Torrey Pines Golf Course, South Course (La Jolla, California): tournament
+// scorecard (7,765 yd, par 72) and published hole-by-hole guides. Canyon edges, cliffs, bunkers and
+// green shapes are hand-placed approximations — no survey or GPS data was used.
+const TPINE = { off: 32, depth: 26, every: 13, kind: 'pine', p: 0.55, r: 5, h: 16 };
+const EUC = { off: 34, depth: 24, every: 12, kind: 'elm', p: 0.45, r: 5.5, h: 20 };
+const SEA = (side, from, to, off = 40) => ({ k: 'sea', from, to, off: side * off });
+const canyon = (side, from, to, off = 34, w = 70) => ({ from, to, off: side * off, w, s: 'native' });
+export default {
+  id: 'r_torrey', name: 'La Jolla Clifftop South', emoji: '🌲', seed: 2606, level: 5, real: true,
+  location: 'La Jolla, San Diego, California, USA', par: 72, yards: 7765, tees: 'Tournament',
+  sig: { hole: 3, text: 'The 3rd — a 201-yard par 3 played down toward the Pacific with the canyon on the left' },
+  blurb: 'A long public muni on the clifftops above the Pacific: canyons of coastal scrub, Torrey pines and eucalyptus, kikuyu rough and bumpy poa greens. One of the longest courses on tour.',
+  wind: [5, 18], greenDecel: 1.0, greenLabel: 'Poa annua (bumpy)',
+  greens: { stimp: [11, 12.5], firm: [1.0, 1.2], moist: [0.15, 0.4] },
+  relief: { max: 2.6 }, fw: 30, base: 'rough',
+  trees: [{ ...TPINE, s: -1 }, { ...EUC, s: 1 }],
+  holes: [
+    { name: 'Hole 1', par: 4, yds: 451, legs: [[270, 0], [181, -6]], fb: [[270, 18, 22, 9], [285, -18, 16, 8]],
+      g: { w: 20, d: 26, tilt: [0, 1.1], b: [[-60, 14, 12, 6], [70, 14, 12, 6]] }, note: 'A long opener with bunkers either side of the drive.' },
+    { name: 'Hole 2', par: 4, yds: 389, legs: [[240, 0], [149, 6]], fb: [[235, 17, 20, 9]],
+      g: { w: 18, d: 24, tilt: [0, 1.2], b: [[-50, 13, 12, 6], [40, 13, 10, 5], [160, 13, 8, 4]] }, note: 'Shorter par 4 to a well-bunkered green.' },
+    { name: 'Hole 3', par: 3, yds: 201, elev: 10, sig: 'ocean', w: [SEA(-1, 0, 260, 70)], waste: [canyon(-1, 0, 230, 22, 46)],
+      g: { w: 24, d: 26, tilt: [-60, 1.3], b: [[-40, 15, 14, 6], [80, 15, 12, 6], [170, 15, 10, 5]] },
+      note: 'Downhill par 3 toward the ocean; the canyon and cliffs run all down the left.' },
+    { name: 'Hole 4', par: 4, yds: 490, legs: [[300, 0], [190, -4]], w: [SEA(-1, 40, 520, 44)], waste: [canyon(-1, 40, 500, 18, 26)], fb: [[285, 18, 22, 9]],
+      g: { w: 20, d: 26, tilt: [-60, 1.2], b: [[60, 14, 12, 6]] }, note: 'Long par 4 along the clifftop: the canyon edge and the Pacific beyond it on the left.' },
+    { name: 'Hole 5', par: 4, yds: 454, legs: [[280, 0], [174, 8]], fb: [[280, -18, 22, 9], [295, 18, 18, 8]],
+      g: { w: 18, d: 28, tilt: [0, 1.3], b: [[-60, 14, 12, 6], [60, 14, 12, 6]] }, note: 'Bunkers left and right of the drive; long, narrow green.' },
+    { name: 'Hole 6', par: 5, yds: 564, legs: [[290, 0], [274, -14]], fb: [[280, 18, 22, 9], [430, -16, 20, 8]],
+      g: { w: 20, d: 26, tilt: [0, 1.2], b: [[-50, 14, 12, 6], [90, 14, 10, 5]] }, note: 'Dogleg-left par 5; bunkers at both landing areas.' },
+    { name: 'Hole 7', par: 4, yds: 462, legs: [[285, 0], [177, -6]], fb: [[280, -17, 22, 9], [300, 18, 16, 8]],
+      g: { w: 20, d: 26, tilt: [-30, 1.2], b: [[-70, 14, 12, 6], [70, 14, 10, 5]] }, note: 'Long par 4; bunkers on both sides of the fairway.' },
+    { name: 'Hole 8', par: 3, yds: 177, elev: 6, g: { w: 24, d: 24, tilt: [0, 1.2], b: [[-40, 15, 12, 6], [40, 15, 12, 6], [180, 15, 10, 5]] },
+      note: 'Downhill par 3 to a green ringed by bunkers.' },
+    { name: 'Hole 9', par: 5, yds: 615, legs: [[300, 0], [180, -10], [135, -10]], fb: [[290, 19, 26, 10], [470, -16, 22, 8], [490, 16, 18, 8]],
+      g: { w: 20, d: 26, tilt: [0, 1.1], b: [[-60, 14, 12, 6], [70, 14, 10, 5]] }, lm: [{ kind: 'clubhouse', green: true, back: 70, side: 40 }],
+      note: 'A three-shot par 5 bending left with bunkers in both landing areas.' },
+    { name: 'Hole 10', par: 4, yds: 454, legs: [[285, 0], [169, -4]], fb: [[280, 18, 22, 9]],
+      g: { w: 18, d: 24, tilt: [0, 1.3], b: [[-40, 13, 12, 6], [60, 13, 12, 6]] }, note: 'Straightaway par 4 with a narrowing fairway.' },
+    { name: 'Hole 11', par: 3, yds: 225, waste: [canyon(-1, 0, 200, 22, 40)], g: { w: 22, d: 28, tilt: [-60, 1.2], b: [[60, 15, 14, 6], [-40, 15, 10, 5]] },
+      note: 'Long par 3 with the canyon on the left.' },
+    { name: 'Hole 12', par: 4, yds: 505, legs: [[310, 0], [195, 0]], w: [SEA(1, 120, 540, 70)], fb: [[300, -18, 24, 9], [320, 17, 18, 8]],
+      g: { w: 20, d: 28, tilt: [0, 1.2], b: [[-50, 14, 12, 6], [60, 14, 12, 6]] }, note: 'Brutally long par 4 toward the ocean, usually into the wind.' },
+    { name: 'Hole 13', par: 5, yds: 621, legs: [[300, 0], [321, 10]], w: [{ k: 'creek', d: 70, span: 90, wd: 34, wig: 3, dry: true }], fb: [[300, -20, 22, 9], [500, 16, 26, 9]],
+      g: { w: 20, d: 26, tilt: [0, 1.1], b: [[-40, 14, 12, 6], [80, 14, 10, 5]] }, note: 'Tee shot across a canyon on the longest hole; bunkers guard the lay-up.' },
+    { name: 'Hole 14', par: 4, yds: 437, legs: [[270, 0], [167, 8]], waste: [canyon(1, 150, 430, 26, 50)], fb: [[270, -18, 20, 9]],
+      g: { w: 18, d: 24, tilt: [60, 1.3], b: [[-60, 13, 12, 6]] }, note: 'Par 4 with the canyon down the right of the approach.' },
+    { name: 'Hole 15', par: 4, yds: 480, legs: [[290, 0], [190, -8]], fb: [[290, 18, 22, 9], [300, -18, 18, 8]],
+      g: { w: 20, d: 26, tilt: [0, 1.2], b: [[-50, 14, 12, 6], [70, 14, 12, 6]] }, note: 'Long dogleg left between fairway bunkers.' },
+    { name: 'Hole 16', par: 3, yds: 227, waste: [canyon(-1, 0, 210, 22, 50)], w: [SEA(-1, 0, 260, 75)],
+      g: { w: 24, d: 26, tilt: [-60, 1.2], b: [[60, 15, 14, 6], [0, 15, 10, 5], [170, 15, 10, 5]] }, note: 'Long par 3 on the cliff edge; the canyon guards the left.' },
+    { name: 'Hole 17', par: 4, yds: 443, legs: [[270, 0], [173, 6]], waste: [canyon(-1, 120, 440, 20, 40)], w: [SEA(-1, 120, 480, 64)], fb: [[270, 18, 22, 9]],
+      g: { w: 18, d: 26, tilt: [-60, 1.3], b: [[60, 14, 12, 6]] }, note: 'Along the canyon rim on the left; bunker right of the landing area.' },
+    { name: 'Hole 18', par: 5, yds: 570, sig: 'water', legs: [[290, 0], [280, -10]], w: [{ k: 'pond', d: 548, off: -12, rx: 30, ry: 18 }], fb: [[290, 19, 24, 9], [300, -18, 18, 8]],
+      g: { w: 22, d: 26, tilt: [-30, 1.2], b: [[90, 14, 12, 6], [150, 14, 10, 5]] }, lm: [{ kind: 'grandstand', green: true, back: 44, side: 0 }, { kind: 'clubhouse', green: true, back: 90, side: 40 }],
+      note: 'Reachable par 5 home; a pond guards the front-left of the green.' },
+  ],
+};

@@ -8,7 +8,7 @@ import { surfaceAt, mulberry32 } from './physics.js';
 export const SPONSORS = ['BIRDIE BRAWL OPEN', 'PIN HIGH BANK', 'TAILWIND AIRWAYS', 'BACKSPIN COLA', 'DOGLEG MOTORS', 'DIVOT WATCHES', 'GREENKEEPER TRUST', 'DIMPLE & CO.', 'FAIRWAY FUEL', 'LONG DRIVE TYRES'];
 export const EVENT_NAME = {
   tropical: 'Paradise Classic', desert: 'Dunes Invitational', mountain: 'Peaks Championship', city: 'Skyline Open', fantasy: 'Lakeside Classic',
-  r_augusta: 'Spring Invitational', r_pebble: 'Pacific Coast Open', r_sawgrass: 'Stadium Championship', r_standrews: 'Links Open', coastal: 'Clifftop Open', alpine: 'Alpine Masters', jungle: 'Rainforest Invitational', canyon: 'Canyon Classic', island: 'Island Open', championship: 'The Championship', mini: 'Mini Masters',
+  r_augusta: 'Spring Invitational', r_pebble: 'Pacific Coast Open', r_sawgrass: 'Stadium Championship', r_standrews: 'Links Open', r_scottsdale: 'Desert Stadium Open', r_torrey: 'Clifftop Invitational', r_bethpage: 'Black Course Championship', r_pinehurst: 'Sandhills Open', r_riviera: 'Canyon Invitational', r_quailhollow: 'Green Mile Championship', r_harbourtown: 'Lighthouse Heritage', r_tpcboston: 'Wetlands Classic', r_valhalla: 'Bluegrass Championship', r_oakmont: 'Pews Open', r_wingedfoot: 'Westchester Open', r_congressional: 'Capital Classic', coastal: 'Clifftop Open', alpine: 'Alpine Masters', jungle: 'Rainforest Invitational', canyon: 'Canyon Classic', island: 'Island Open', championship: 'The Championship', mini: 'Mini Masters',
 };
 const FREE = new Set(['rough', 'deep', 'waste', 'beach', 'snow', 'roof', 'oob']);
 const hash = (s) => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
@@ -60,10 +60,13 @@ export function buildGallery(h, opts = {}) {
   };
   const inIn = (() => { const a = C[Math.max(0, C.length - 3)]; const d = Math.hypot(g.x - a.x, g.y - a.y) || 1; return { x: (g.x - a.x) / d, y: (g.y - a.y) / d }; })(); // approach direction into the green
   const out = (() => { const b = C[1] || { x: h.tee.x, y: h.tee.y - 10 }; const d = Math.hypot(b.x - h.tee.x, b.y - h.tee.y) || 1; return { x: (b.x - h.tee.x) / d, y: (b.y - h.tee.y) / d }; })();
+  const carts = (h.shapes || []).filter((q) => q.kind === 'cartpath' && q.g === 'path');
+  const nearCart = (x, y) => carts.some((q) => { const p = q.pts; for (let i = 0; i < p.length - 1; i++) { const ax = p[i][0], ay = p[i][1], dx = p[i + 1][0] - ax, dy = p[i + 1][1] - ay, L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)); if (Math.hypot(ax + dx * t - x, ay + dy * t - y) < (p[i][2] || 2.6) / 2 + 2.2) return true; } return false; });
   const free = (x, y, pad = 0) => {
     if (x < -40 || x > h.w + 40 || y < -40 || y > h.h + 40) return false;
     const s = surf(x, y);
     if (!FREE.has(s)) return false;
+    if (carts.length && nearCart(x, y)) return false; // the cart paths stay clear
     if (h.mini ? false : Math.hypot(x - g.x, y - g.y) < gR + 7 + pad) return false;
     if (Math.hypot(x - h.tee.x, y - h.tee.y) < 9 + pad) return false;
     if (Math.hypot(x - h.pin.x, y - h.pin.y) < 16) return false;

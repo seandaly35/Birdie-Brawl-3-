@@ -1,0 +1,57 @@
+// Layout based on TPC Boston (Norton, Massachusetts): tournament scorecard (7,308 yd, par 71) and
+// published hole-by-hole guides. Wetlands, fescue, bunkers and green shapes are hand-placed
+// approximations — no survey or GPS data was used.
+const OAKS = { off: 36, depth: 28, every: 10, kind: 'oak', p: 0.7, r: 6, h: 18 };
+const PINES = { off: 38, depth: 26, every: 10, kind: 'pine', p: 0.6, r: 5, h: 22 };
+const FESCUE = (side) => ({ from: 40, to: -30, off: side * 24, w: 18, s: 'native' });
+const marsh = (d, off, rx, ry) => ({ k: 'pond', d, off, rx, ry, kind: 'marsh' });
+export default {
+  id: 'r_tpcboston', name: 'Norton Wetlands TPC', emoji: '🍂', seed: 3212, level: 5, real: true,
+  location: 'Norton, Massachusetts, USA', par: 71, yards: 7308, tees: 'Tournament',
+  sig: { hole: 4, text: 'The 4th — a 298-yard drivable par 4 with a heavily bunkered green' },
+  blurb: 'New England woodland and wetland golf: fescue-framed fairways, rugged bunkers in the old-school style, the drivable 4th and a reachable par-5 finish over the marsh.',
+  wind: [3, 14], greenDecel: 1.0, greenLabel: 'Bentgrass (fast)',
+  greens: { stimp: [11.5, 12.5], firm: [1.05, 1.25], moist: [0.1, 0.35] },
+  relief: { max: 2.7 }, fw: 32, base: 'rough',
+  trees: [{ ...OAKS, s: -1 }, { ...PINES, s: 1 }],
+  waste: [FESCUE(1), FESCUE(-1)],
+  holes: [
+    { name: 'Hole 1', par: 4, yds: 365, legs: [[230, 0], [135, -8]], fb: [[230, 18, 20, 9]],
+      g: { w: 20, d: 24, tilt: [0, 1.2], b: [[-60, 14, 12, 6], [70, 14, 10, 5]] }, note: 'Short opener with a fairway bunker right.' },
+    { name: 'Hole 2', par: 5, yds: 542, legs: [[280, 0], [262, 12]], w: [marsh(420, -26, 28, 40)], fb: [[280, -18, 22, 9]],
+      g: { w: 20, d: 26, tilt: [0, 1.2], b: [[-50, 14, 12, 6], [80, 14, 12, 6]] }, note: 'Dogleg-right par 5 with wetland left of the lay-up.' },
+    { name: 'Hole 3', par: 3, yds: 208, g: { w: 24, d: 24, tilt: [0, 1.2], b: [[-40, 15, 14, 6], [40, 15, 12, 6]] }, note: 'Mid-length par 3 to a bunkered green.' },
+    { name: 'Hole 4', par: 4, yds: 298, sig: 'drivable', legs: [[200, 0], [98, -8]], fb: [[190, -16, 16, 8], [220, 14, 18, 8], [250, -12, 14, 7]],
+      g: { w: 22, d: 24, tilt: [0, 1.2], b: [[-40, 13, 12, 6], [20, 14, 14, 6], [80, 13, 10, 5]] }, note: 'Drivable par 4: a sea of bunkers awaits anything off line.' },
+    { name: 'Hole 5', par: 4, yds: 466, legs: [[280, 0], [186, 6]], fb: [[280, -18, 22, 9], [290, 18, 18, 8]],
+      g: { w: 20, d: 26, tilt: [0, 1.3], b: [[-60, 14, 12, 6], [60, 14, 12, 6]] }, note: 'Long par 4 with bunkers each side.' },
+    { name: 'Hole 6', par: 4, yds: 465, legs: [[270, 0], [195, -10]], w: [marsh(380, 30, 30, 40)], fb: [[270, 18, 22, 9]],
+      g: { w: 20, d: 24, tilt: [0, 1.3], b: [[-60, 14, 12, 6]] }, note: 'Dogleg left; wetlands right of the approach.' },
+    { name: 'Hole 7', par: 5, yds: 600, legs: [[300, 0], [180, 8], [120, -6]], fb: [[300, -19, 24, 9], [470, 16, 22, 9]],
+      g: { w: 20, d: 26, tilt: [0, 1.2], b: [[-60, 14, 12, 6], [70, 14, 12, 6]] }, note: 'The longest and hardest hole, demanding a long, accurate drive.' },
+    { name: 'Hole 8', par: 3, yds: 213, w: [{ k: 'pond', d: 110, off: -10, rx: 50, ry: 34 }], g: { w: 24, d: 24, tilt: [0, 1.2], b: [[60, 15, 12, 6]] },
+      note: 'Par 3 over water.' },
+    { name: 'Hole 9', par: 4, yds: 472, legs: [[280, 0], [192, -6]], fb: [[285, 18, 20, 9]],
+      g: { w: 22, d: 26, tilt: [0, 1.2], b: [[-60, 14, 12, 6], [70, 14, 12, 6]] }, lm: [{ kind: 'clubhouse', green: true, back: 70, side: 30 }],
+      note: 'Long par 4 back to the clubhouse.' },
+    { name: 'Hole 10', par: 4, yds: 425, legs: [[260, 0], [165, 8]], fb: [[255, -18, 20, 9]],
+      g: { w: 20, d: 24, tilt: [0, 1.2], b: [[-60, 14, 12, 6], [60, 14, 10, 5]] }, note: 'Dogleg right off the turn.' },
+    { name: 'Hole 11', par: 3, yds: 231, w: [marsh(100, 0, 60, 34)], g: { w: 24, d: 26, tilt: [0, 1.2], b: [[-40, 15, 12, 6], [50, 15, 12, 6]] },
+      note: 'Long par 3 over a wetland.' },
+    { name: 'Hole 12', par: 4, yds: 510, legs: [[260, 0], [250, -24]], fb: [[250, 10, 40, 16, 30]],
+      g: { w: 20, d: 26, tilt: [0, 1.3], b: [[-60, 14, 12, 6], [80, 14, 10, 5]] }, note: 'Rebuilt as a strategic 500-plus-yard dogleg left around a huge bunker complex.' },
+    { name: 'Hole 13', par: 4, yds: 447, legs: [[270, 0], [177, 6]], fb: [[270, -17, 20, 9], [280, 17, 18, 8]],
+      g: { w: 18, d: 24, tilt: [0, 1.4], b: [[-60, 13, 12, 6], [60, 13, 12, 6]] }, note: 'Toughest on the back: a precise drive is a must.' },
+    { name: 'Hole 14', par: 4, yds: 516, legs: [[300, 0], [216, -6]], fb: [[290, 19, 22, 9]],
+      g: { w: 20, d: 26, tilt: [0, 1.2], b: [[-60, 14, 12, 6]] }, note: 'Very long par 4.' },
+    { name: 'Hole 15', par: 4, yds: 421, legs: [[250, 0], [171, 10]], fb: [[245, -17, 20, 9]],
+      g: { w: 20, d: 24, tilt: [0, 1.3], b: [[-50, 14, 12, 6], [60, 14, 12, 6]] }, note: 'Dogleg right.' },
+    { name: 'Hole 16', par: 3, yds: 187, sig: 'water', fw: [], w: [{ k: 'pond', d: 110, off: 0, rx: 80, ry: 40 }],
+      g: { w: 24, d: 22, tilt: [0, 1.2], b: [[60, 14, 12, 6], [170, 14, 10, 5]] }, note: 'All carry over the pond.' },
+    { name: 'Hole 17', par: 4, yds: 412, legs: [[250, 0], [162, -8]], fb: [[250, 17, 20, 9]],
+      g: { w: 18, d: 24, tilt: [0, 1.3], b: [[-60, 13, 12, 6], [60, 13, 10, 5]] }, note: 'Mid-length par 4 to a tricky green.' },
+    { name: 'Hole 18', par: 5, yds: 530, legs: [[290, 0], [240, -8]], w: [marsh(380, 0, 34, 70), { k: 'pond', d: 520, off: 24, rx: 20, ry: 24 }], fb: [[290, 18, 22, 9]],
+      g: { w: 22, d: 26, tilt: [0, 1.2], b: [[-50, 14, 12, 6]] }, lm: [{ kind: 'grandstand', green: true, back: 44, side: 0 }, { kind: 'clubhouse', green: true, back: 90, side: 30 }],
+      note: 'Reachable par-5 finish: carry the marsh that crosses the fairway, with water right of the green.' },
+  ],
+};

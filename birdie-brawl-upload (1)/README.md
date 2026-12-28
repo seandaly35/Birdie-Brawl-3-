@@ -2,6 +2,21 @@
 
 Real-time multiplayer golf for you and your friends. Create a private room, drop the link in your group chat, and everyone plays together from their own phone or computer. No app, no account.
 
+## Tournaments, PGA Tour-style courses & course graphics
+
+- **Tournament Mode (🏆 Tournaments on the home screen):** the host picks a name, course, **2, 3 or 4 rounds** (4 is standard), 9 or 18 holes a round, the field size (up to 100), stroke play or Stableford, the cut and the tie-break. Players enter with the 6-character code or the `/t/CODE` link (no double entries, entries close after round 1). Every hole is saved on the server the moment it is finished.
+- **Play on your own schedule:** press *Play round N* to open a session room. Friends can join the same session, holes you have already played are skipped (you watch), and late arrivals play their missing holes at the end. Leave mid-round and come back later: your progress is kept. On another device use **Rejoin** with your name and 4-digit PIN.
+- **Automatic cut after round 1:** Top 50, Top 65, Top 70 (and ties), Top 50% of the field or a custom number. Ties at the line go through by default (switchable). Everyone sees a cut announcement with CUT MADE or MISSED CUT. Cut players keep their scores on the board and cannot play on unless the host reinstates them or restarts.
+- **Live multi-round leaderboard:** position (with T for ties), R1–R4, total, to par (or points), strokes behind, thru/round status, a projected cut line during round 1. It updates live for everyone watching.
+- **Finish:** a champion screen and final standings. A tie for first goes to a **sudden-death playoff** (the last hole, then 1, 2, 3…), **card countback**, or a **shared title**, as the host chose. The host can also settle a playoff by countback or a share.
+- **Host tools:** close a round early (unplayed holes count as par + 5, no-shows in round 1 withdraw), change the cut or tie-break before round 2, restart, reinstate, remove players, delete. Host powers stay with the host player on any device, and the tournament carries on if the host leaves.
+- **Saved on the server, not in the browser:** `DATA_DIR/tournaments.json`, written atomically after every change. ⚠️ On Render, the free plan's disk is wiped on every redeploy or restart. To keep tournaments, add a persistent disk (paid plan): Dashboard → your service → Disks → mount path `/data`, then set the environment variable `DATA_DIR=/data`.
+- **12 more PGA Tour-style layouts:** Sonoran Stadium Course (TPC Scottsdale Stadium), La Jolla Clifftop South (Torrey Pines South), Long Island Black (Bethpage Black), Sandhills No. 2 (Pinehurst No. 2), Santa Monica Canyon Club (Riviera), Charlotte Hollow Club (Quail Hollow), Calibogue Sound Links (Harbour Town), Norton Wetlands TPC (TPC Boston), Floyds Fork National (Valhalla), Allegheny Pews Country Club (Oakmont), Mamaroneck West (Winged Foot West) and Bethesda Blue (Congressional Blue). Each one uses the published championship scorecard pars and yardages in the real hole order, plus the signature features: the stadium 16th, the Church Pews, crowned Pinehurst greens, Riviera's barranca and the bunker in the 6th green, the Green Mile, the Harbour Town lighthouse, the island-rock 13th at Valhalla and more. The names are descriptive and the shapes are hand-placed approximations; no licensed course data or proprietary assets are used.
+- **Connected 18-hole properties:** every championship and full-length course is laid out as one property. Holes sit side by side, each tee is a short walk from the previous green, cart paths join them, and you can see the neighbouring holes, flags and trees. 🗺️ *Course map* (lobby, menu or the Course view) shows all 18 holes at once.
+- **Course graphics:** mowing stripes that follow each fairway, first cut, intermediate and heavy rough, fringes, contoured greens with cross-cut stripes, raked sand (greenside bunkers deeper than fairway bunkers), species-specific trees with soft shadows, water with shorelines and moving reflections, warm sunlight, and a baked ground layer so it stays smooth on phones.
+- **Camera views:** Play, Elevated, Forward, Green, Hole overview and Course map, with movement, zoom, smooth motion and reset. Views never change the shot or the physics.
+- Tests: `test/tour-mode.test.js`, `test/real-courses.test.js`.
+
 ## Clubs, spin, camera & the Cup finish
 
 - **11 clubs:** Driver, 3 Wood, 5 Wood, 3 Hybrid, 4 Hybrid, Iron, Pitching Wedge, Gap Wedge, Lob Wedge, Chip and Putter. Each has its own loft, carry, launch, spin, flight height, rollout and lie behaviour. Hybrids are the best clubs out of rough. Woods struggle in sand. The lob wedge flies highest and stops fastest, but it magnifies mistakes from tight lies. The shot info shows an estimated **carry and total** for the selected club, worked out with the real physics, wind, tee elevation, lie, shape and spin.
@@ -90,10 +105,10 @@ fly deploy
 |---|---|
 | `PORT` | Set automatically by the host |
 | `PUBLIC_URL` | Your public URL, used for group-chat link previews (detected automatically otherwise) |
-| `DATA_DIR` | Where course records are saved (default `./data`) |
+| `DATA_DIR` | Where course records and **tournaments** are saved (default `./data`). Point it at a persistent disk to keep tournaments across redeploys |
 | `CORS_ORIGIN` | Only needed if you serve the front-end from a different domain |
 
-No database is needed. Rooms live in server memory, which is fine for groups of friends. Records go in a small JSON file. On free hosts with temporary disks, records reset when you redeploy.
+No database is needed. Rooms live in server memory, which is fine for groups of friends. Records and tournaments go in small JSON files in `DATA_DIR`. On free hosts with temporary disks, they reset when you redeploy, so use a persistent disk if you run tournaments.
 
 ## How to play
 Press anywhere on the course, **drag back like a slingshot**, and **release**. The dotted arc shows where the ball will land, with wind included. The ★ marks the club recommended for your distance. Everyone plays the hole at the same time, and the next hole starts once everyone has holed out.

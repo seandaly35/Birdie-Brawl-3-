@@ -16,6 +16,18 @@ export const SCENIC_PALETTES = {
   r_pebble: { waste: '#a99a6c', rough: '#6ea35a', fairway: '#8fcc66', green: '#a8e07c', fringe: '#98d470', tee: '#97d86e', sand: '#efe2bd', pot: '#e0cd99', beach: '#e8dcbc', water: '#2a86c4', deep: '#145f92', rock: '#7d766c', road: '#8d8a84', oob: '#557f4c', void: '#123', bg: '#5c8f4e' },
   r_sawgrass: { rough: '#58a54a', fairway: '#82d45f', green: '#a3e77b', fringe: '#91db6b', tee: '#8edd66', sand: '#f7efd8', pot: '#eadcb5', waste: '#e8d9b0', straw: '#b0763f', water: '#2f8fa8', deep: '#1f6f86', rock: '#9a9a90', oob: '#3c7a3a', void: '#123', bg: '#3f8a3a' },
   r_standrews: { rough: '#8aa95e', fairway: '#a3c672', green: '#b5d884', fringe: '#a9cf79', tee: '#a6cc72', sand: '#e8d9a8', pot: '#dccb93', water: '#4f86a6', deep: '#2f5f7c', rock: '#8c8678', road: '#a39d90', beach: '#e3d6b0', oob: '#7d9858', void: '#123', bg: '#7d9858' },
+  r_scottsdale: { rough: '#8fae5a', fairway: '#8fd662', green: '#ade77e', fringe: '#9cdc70', tee: '#98da6a', sand: '#f4e6c4', waste: '#d9bd8a', water: '#36a7c8', deep: '#1e7f9e', rock: '#a07a5a', oob: '#c9a679', void: '#3a1d12', bg: '#cfae7c' },
+  r_torrey: { rough: '#6f9f52', fairway: '#8dcc62', green: '#a6e07a', fringe: '#96d46c', tee: '#94d46a', sand: '#efe0b8', native: '#a99a66', water: '#2a86c4', deep: '#145f92', rock: '#a08d72', oob: '#6d8a4f', void: '#123', bg: '#6d8a4f' },
+  r_bethpage: { rough: '#4f9646', fairway: '#79cc5a', green: '#9ce47a', fringe: '#8bd86a', tee: '#88d864', sand: '#f6f0dc', native: '#b5ad6a', water: '#3a8fb8', deep: '#2a6f95', rock: '#999', oob: '#2f6d2d', void: '#123', bg: '#346f30' },
+  r_pinehurst: { rough: '#7fa557', fairway: '#8fcd62', green: '#a8e07a', fringe: '#99d56e', tee: '#96d46a', sand: '#f1e6c6', native: '#d8c79a', straw: '#b0763f', water: '#3a8fb8', deep: '#2a6f95', rock: '#999', oob: '#5f7d3a', void: '#123', bg: '#c9b88a' },
+  r_riviera: { rough: '#5f9c48', fairway: '#7fcc5a', green: '#9ee07a', fringe: '#8cd56b', tee: '#8ad566', sand: '#f3ead0', waste: '#c9b48a', water: '#3a8fb8', deep: '#2a6f95', rock: '#9a8f80', oob: '#3e6f33', void: '#123', bg: '#3e6f33' },
+  r_quailhollow: { rough: '#4f9a44', fairway: '#7dd25c', green: '#a1e97c', fringe: '#8fde6c', tee: '#8bdc66', sand: '#fbf6ea', water: '#3389b4', deep: '#21678f', rock: '#999', oob: '#2f6d2d', void: '#123', bg: '#2f6d2d' },
+  r_harbourtown: { rough: '#4f9443', fairway: '#7acb59', green: '#9fe37a', fringe: '#8bd66a', tee: '#88d664', sand: '#f4ebcf', beach: '#e8dcb5', road: '#7a5a38', water: '#3a8aa8', deep: '#1f6680', rock: '#8c8678', oob: '#2f6a2f', void: '#123', bg: '#2f6a2f' },
+  r_tpcboston: { rough: '#58a04a', fairway: '#80d25f', green: '#a3e77b', fringe: '#91db6b', tee: '#8edb66', sand: '#f4ecd4', native: '#b8ad72', water: '#3a8fb8', deep: '#2a6f95', rock: '#999', oob: '#33702f', void: '#123', bg: '#33702f' },
+  r_valhalla: { rough: '#55a04a', fairway: '#80d45f', green: '#a3e87c', fringe: '#91dc6c', tee: '#8edc66', sand: '#f6efd8', water: '#3a8fb8', deep: '#2a6f95', rock: '#a8a49a', oob: '#36722f', void: '#123', bg: '#36722f' },
+  r_oakmont: { rough: '#4a8f40', deep: '#3f7d38', fairway: '#7fcc5c', green: '#a6e47f', fringe: '#93d96f', tee: '#8ed866', sand: '#f4ecd2', water: '#4a8aa8', rock: '#999', oob: '#3f7d38', void: '#123', bg: '#3f7d38' },
+  r_wingedfoot: { rough: '#4c9442', deep: '#3e8038', fairway: '#7bcc5a', green: '#a2e47c', fringe: '#8fd86c', tee: '#8bd866', sand: '#f8f1dc', water: '#3a8fb8', rock: '#999', oob: '#2f6a2d', void: '#123', bg: '#2f6a2d' },
+  r_congressional: { rough: '#4f9a46', fairway: '#7fd25d', green: '#a3e87c', fringe: '#91dc6c', tee: '#8edc66', sand: '#f8f2de', waste: '#c9b48a', water: '#3a8fb8', deep: '#2a6f95', rock: '#999', oob: '#2f6d2d', void: '#123', bg: '#2f6d2d' },
   championship: { deep: '#3e8a3b', rough: '#5aa84e', fairway: '#80d65f', green: '#a1ea7b', fringe: '#8fdd6d', tee: '#8ee067', sand: '#fbf4de', water: '#3aa0d8', rock: '#999', oob: '#2f6d2d', void: '#123', bg: '#3e8a3b' },
 };
 // surfaces added for the new courses, on the original palettes too (e.g. driving ranges)
@@ -383,6 +395,18 @@ const THEME_SKY = {
   r_pebble: { birds: 'gull', water: true, heli: true, plane: 1, blimp: true },
   r_sawgrass: { birds: 'goose', water: true, heli: true, plane: 1, blimp: true },
   r_standrews: { birds: 'gull', water: true, plane: 1 },
+  r_scottsdale: { birds: 'crow', eagle: true, heli: true, balloon: 2, plane: 1, blimp: true },
+  r_torrey: { birds: 'gull', water: true, heli: true, plane: 1, blimp: true },
+  r_bethpage: { birds: 'goose', heli: true, plane: 1, blimp: true },
+  r_pinehurst: { birds: 'crow', heli: true, plane: 1, blimp: true },
+  r_riviera: { birds: 'crow', heli: true, plane: 1, blimp: true },
+  r_quailhollow: { birds: 'goose', water: 'ducks', heli: true, plane: 1, blimp: true },
+  r_harbourtown: { birds: 'gull', water: true, heli: true, plane: 1, blimp: true },
+  r_tpcboston: { birds: 'goose', water: 'ducks', heli: true, plane: 1 },
+  r_valhalla: { birds: 'crow', water: 'ducks', heli: true, balloon: 1, plane: 1, blimp: true },
+  r_oakmont: { birds: 'crow', heli: true, plane: 1, blimp: true },
+  r_wingedfoot: { birds: 'crow', heli: true, plane: 1, blimp: true },
+  r_congressional: { birds: 'goose', water: 'ducks', heli: true, plane: 1, blimp: true },
 };
 const BIRD_COL = { gull: ['#ffffff', '#cfd8dc'], crow: ['#222', '#444'], pigeon: ['#8a8fa6', '#5d627a'], parrot: ['#ff3b3b', '#2ed573', '#1e90ff', '#ffd32a'], goose: ['#5b4a3a', '#efefef'] };
 
@@ -409,7 +433,7 @@ export class Sky {
   // native wildlife on the ground (deer, rabbits, herons, iguanas, marmots) — visual only, away from play
   critters(h) {
     if (this._cr?.id === h.id) return this._cr.list;
-    const kinds = { r_augusta: ['rabbit', 'heron'], r_pebble: ['deer', 'deer', 'heron'], r_sawgrass: ['heron', 'heron', 'rabbit'], r_standrews: ['rabbit', 'rabbit'], championship: ['deer', 'deer', 'rabbit', 'heron'], alpine: ['deer', 'marmot', 'marmot'], mountain: ['deer', 'marmot'], tropical: ['iguana', 'heron'], island: ['iguana', 'iguana'], jungle: ['heron', 'iguana'],
+    const kinds = { r_augusta: ['rabbit', 'heron'], r_pebble: ['deer', 'deer', 'heron'], r_sawgrass: ['heron', 'heron', 'rabbit'], r_standrews: ['rabbit', 'rabbit'], r_scottsdale: ['rabbit'], r_torrey: ['rabbit', 'heron'], r_bethpage: ['deer', 'rabbit'], r_pinehurst: ['rabbit', 'deer'], r_riviera: ['rabbit'], r_quailhollow: ['heron', 'rabbit'], r_harbourtown: ['heron', 'heron', 'rabbit'], r_tpcboston: ['deer', 'heron'], r_valhalla: ['deer', 'rabbit', 'heron'], r_oakmont: ['rabbit'], r_wingedfoot: ['deer', 'rabbit'], r_congressional: ['deer', 'heron'], championship: ['deer', 'deer', 'rabbit', 'heron'], alpine: ['deer', 'marmot', 'marmot'], mountain: ['deer', 'marmot'], tropical: ['iguana', 'heron'], island: ['iguana', 'iguana'], jungle: ['heron', 'iguana'],
       fantasy: ['heron', 'heron', 'rabbit'], coastal: ['rabbit', 'rabbit'], desert: ['rabbit'], canyon: ['rabbit'], city: [] }[h.theme] || [];
     const r = mulberry32(hash(h.id + 'critters')), C = h.center || [], list = [];
     const far = (x, y) => C.every(([cx, cy]) => Math.hypot(cx - x, cy - y) > 32) && Math.hypot(h.pin.x - x, h.pin.y - y) > 45 && Math.hypot(h.tee.x - x, h.tee.y - y) > 30;

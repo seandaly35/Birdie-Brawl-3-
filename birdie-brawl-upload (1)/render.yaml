@@ -12,3 +12,11 @@ services:
         value: production
       - key: NODE_VERSION
         value: 20
+      # Tournaments are saved in DATA_DIR. On the free plan the disk is wiped on every deploy.
+      # To keep them, switch to a paid plan, uncomment the disk below and set DATA_DIR=/data:
+      # - key: DATA_DIR
+      #   value: /data
+    # disk:
+    #   name: birdie-data
+    #   mountPath: /data
+    #   sizeGB: 1

@@ -1,0 +1,63 @@
+// Layout based on the TPC Scottsdale Stadium Course (Scottsdale, Arizona): tournament scorecard
+// (7,261 yd, par 71) and published hole-by-hole guides. Desert washes, lakes, bunkers and green
+// shapes are hand-placed approximations — no survey or GPS data was used.
+const PALMS = { off: 34, depth: 20, every: 16, kind: 'palm', p: 0.45, r: 4.5, h: 16 };
+const MESQ = { off: 30, depth: 26, every: 11, kind: 'oak', p: 0.45, r: 4, h: 8 };
+const CACTI = { off: 46, depth: 40, every: 10, kind: 'saguaro', p: 0.35, r: 2.2, h: 9 };
+const wash = (d, span = 70) => ({ k: 'creek', d, span, wd: 9, wig: 2, dry: true });
+const lake = (side, from, to, off, wd = 40) => ({ k: 'side', from, to, off: side * off, wd });
+export default {
+  id: 'r_scottsdale', name: 'Sonoran Stadium Course', emoji: '🌵', seed: 2505, level: 5, real: true,
+  location: 'Scottsdale, Arizona, USA', par: 71, yards: 7261, tees: 'Tournament',
+  sig: { hole: 16, text: 'The 16th — a 163-yard par 3 ringed by grandstands: the loudest hole in golf' },
+  blurb: 'Desert target golf: wide fairways framed by native desert and dry washes, lakes on the closing stretch, the reachable 15th, the stadium 16th and the drivable 17th.',
+  wind: [2, 12], greenDecel: 1.0, greenLabel: 'Bermuda / rye (firm)',
+  greens: { stimp: [11.5, 12.5], firm: [1.1, 1.3], moist: [0.05, 0.25] },
+  relief: { max: 2.6 }, fw: 40, base: 'rough',
+  trees: [{ ...PALMS, s: -1 }, { ...MESQ, s: 1 }, { ...CACTI, s: 0 }],
+  waste: [{ off: 26, w: 70, s: 'waste' }, { off: -26, w: 70, s: 'waste' }],
+  holes: [
+    { name: 'Hole 1', par: 4, yds: 403, legs: [[250, 0], [153, -6]], fb: [[262, 22, 22, 10], [250, -22, 18, 9]],
+      g: { w: 22, d: 26, tilt: [0, 1.1], b: [[-60, 15, 12, 6], [70, 15, 10, 5]] }, note: 'Gentle opener: carry the desert to a wide fairway with bunkers either side of the landing area.' },
+    { name: 'Hole 2', par: 4, yds: 442, legs: [[270, 0], [172, -12]], fb: [[280, 23, 26, 11]],
+      g: { w: 20, d: 26, tilt: [-30, 1.2], b: [[-50, 14, 12, 6], [60, 14, 12, 6]] }, note: 'Slight dogleg left; long bunker at the corner on the right; green pinched by bunkers.' },
+    { name: 'Hole 3', par: 5, yds: 558, legs: [[290, 0], [268, -14]], w: [wash(330, 80)], fb: [[300, -24, 30, 12]],
+      g: { w: 24, d: 30, tilt: [0, 1.2], b: [[-80, 16, 14, 6], [100, 16, 12, 6]] }, note: 'Reachable par 5 bending left; a dry wash crosses the second-shot landing area.' },
+    { name: 'Hole 4', par: 3, yds: 183, g: { w: 22, d: 28, tilt: [0, 1.3], b: [[-40, 16, 14, 7], [60, 15, 12, 6], [170, 15, 10, 5]] },
+      note: 'Mid-length par 3 over desert to a green surrounded by three bunkers.' },
+    { name: 'Hole 5', par: 4, yds: 470, legs: [[290, 0], [180, -10]], fb: [[290, -21, 24, 10], [310, 20, 22, 10]],
+      g: { w: 20, d: 28, tilt: [0, 1.2], b: [[-70, 14, 12, 6]] }, note: 'Long par 4 bending left between fairway bunkers.' },
+    { name: 'Hole 6', par: 4, yds: 432, legs: [[270, 0], [162, 14]], fb: [[265, -22, 24, 10]], w: [wash(150, 60)],
+      g: { w: 20, d: 24, tilt: [90, 1.1], b: [[60, 14, 12, 6], [-80, 14, 10, 5]] }, note: 'Dogleg right over a wash; bunker through the fairway on the left.' },
+    { name: 'Hole 7', par: 3, yds: 215, fw: [], waste: [{ from: 20, to: 172, off: 30, w: -60, s: 'waste' }], g: { w: 26, d: 24, tilt: [0, 1.0], b: [[-30, 17, 14, 6], [40, 16, 14, 6]] },
+      note: 'Long par 3 over desert scrub to a wide green guarded front-left and front-right.' },
+    { name: 'Hole 8', par: 4, yds: 475, legs: [[285, 0], [190, 12]], fb: [[280, -24, 34, 12], [300, 22, 16, 8]], w: [lake(-1, 360, 470, 34, 30)],
+      g: { w: 20, d: 26, tilt: [0, 1.3], b: [[60, 14, 12, 6]] }, note: 'The hardest hole on the front: long dogleg right, desert and a lake short-left of the green.' },
+    { name: 'Hole 9', par: 4, yds: 453, legs: [[280, 0], [173, -12]], fb: [[270, 22, 20, 10]],
+      g: { w: 24, d: 26, tiers: 1, tierH: 5, tilt: [0, 1.1], b: [[-60, 15, 14, 6], [80, 15, 10, 5]] }, lm: [{ kind: 'clubhouse', green: true, back: 70, side: 30 }],
+      note: 'Dogleg left back to the clubhouse; two-level green.' },
+    { name: 'Hole 10', par: 4, yds: 428, legs: [[260, 0], [168, 8]], fb: [[260, -20, 22, 10], [275, 22, 18, 8]],
+      g: { w: 20, d: 26, tilt: [0, 1.2], b: [[-50, 14, 12, 6], [50, 14, 12, 6]] }, note: 'Slight dogleg right; bunkers both sides of the landing area.' },
+    { name: 'Hole 11', par: 4, yds: 472, legs: [[290, 0], [182, -10]], w: [lake(-1, 320, 480, 30, 44)], fb: [[300, 22, 20, 10]],
+      g: { w: 20, d: 28, tilt: [-70, 1.3], b: [[90, 14, 12, 6]] }, note: 'Long par 4 with a lake down the left of the approach; green tilts toward the water.' },
+    { name: 'Hole 12', par: 3, yds: 192, g: { w: 26, d: 22, tilt: [0, 1.2], b: [[-20, 15, 14, 6], [140, 15, 14, 6], [-140, 15, 10, 5]] },
+      note: 'Par 3 to a wide, shallow green with bunkers front and back.' },
+    { name: 'Hole 13', par: 5, yds: 558, legs: [[300, 0], [258, -8]], w: [wash(80, 70), wash(420, 70)], fb: [[300, 22, 28, 10]],
+      g: { w: 22, d: 28, tilt: [0, 1.2], b: [[-60, 15, 12, 6], [80, 15, 12, 6]] }, note: 'Two washes to carry: one off the tee and another short of the green.' },
+    { name: 'Hole 14', par: 4, yds: 490, legs: [[300, 0], [190, 6]], fb: [[290, 20, 30, 10]], hill: [{ from: 320, to: 480, up: true, m: 1.5 }],
+      g: { w: 22, d: 28, tilt: [0, 1.3], b: [[-60, 15, 12, 6], [70, 15, 10, 5]] }, note: 'Long, slightly uphill par 4; a long bunker on the right of the drive.' },
+    { name: 'Hole 15', par: 5, yds: 553, sig: 'water', legs: [[290, 0], [263, -10]], w: [lake(-1, 300, 560, 26, 50), { k: 'pond', d: 520, off: -12, rx: 26, ry: 18 }],
+      fb: [[290, 22, 28, 10]], g: { w: 22, d: 26, tilt: [-60, 1.2], b: [[110, 14, 12, 5]] },
+      note: 'Risk-reward par 5: the green sits almost on an island, water left and in front — go for it in two or lay up.' },
+    { name: 'Hole 16', par: 3, yds: 163, sig: 'stadium', g: { w: 28, d: 24, tilt: [0, 1.2], b: [[-40, 15, 12, 6], [40, 15, 12, 6]] },
+      lm: [{ kind: 'grandstand', green: true, back: 40, side: 0 }, { kind: 'grandstand', green: true, back: 5, side: -44, rot: 90 }, { kind: 'grandstand', green: true, back: 5, side: 44, rot: -90 },
+        { kind: 'grandstand', d: 18, off: -30, rot: 90 }, { kind: 'grandstand', d: 18, off: 30, rot: -90 }],
+      note: 'The stadium hole: a short iron into a green with two front bunkers, completely enclosed by grandstands.' },
+    { name: 'Hole 17', par: 4, yds: 332, sig: 'drivable', legs: [[220, 0], [112, -6]], w: [{ k: 'pond', d: 318, off: -34, rx: 36, ry: 22 }],
+      fb: [[230, 18, 16, 8], [250, -16, 14, 7]], g: { w: 18, d: 26, tilt: [-80, 1.4], b: [[70, 13, 10, 5]] },
+      note: 'Drivable par 4: the green is reachable from the tee, with a lake guarding the whole left side.' },
+    { name: 'Hole 18', par: 4, yds: 442, legs: [[260, 0], [182, -18]], w: [lake(-1, 140, 320, 30, 60)], fb: [[280, 22, 30, 10], [300, 14, 10, 6]],
+      g: { w: 22, d: 28, tilt: [0, 1.2], b: [[-60, 15, 12, 6], [80, 15, 14, 6]] }, lm: [{ kind: 'grandstand', green: true, back: 45, side: 0 }, { kind: 'clubhouse', green: true, back: 90, side: -40 }],
+      note: 'Dogleg left with a lake all along the left of the drive and bunkers right; finish in a natural amphitheatre.' },
+  ],
+};
