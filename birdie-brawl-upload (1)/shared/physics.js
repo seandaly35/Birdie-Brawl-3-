@@ -285,24 +285,6 @@ function bboxOf(s) {
   BBOX.set(s, b);
   return b;
 }
-// trees bucketed in a coarse grid (built once per tree list) so collisions only test nearby trees
-const TREE_CELL = 16, NONE = [], TGRID = new WeakMap();
-function treeGrid(trees) {
-  if (trees.length < 24) return null;
-  let g = TGRID.get(trees);
-  if (g) return g;
-  g = { cells: new Map() };
-  for (const tr of trees) {
-    const r = (tr.r || 1) + 1.5;
-    for (let cx = Math.floor((tr.x - r) / TREE_CELL); cx <= Math.floor((tr.x + r) / TREE_CELL); cx++)
-      for (let cy = Math.floor((tr.y - r) / TREE_CELL); cy <= Math.floor((tr.y + r) / TREE_CELL); cy++) {
-        const k = ((cx + 4096) << 13) | (cy + 4096);
-        let a = g.cells.get(k); if (!a) g.cells.set(k, (a = [])); a.push(tr);
-      }
-  }
-  TGRID.set(trees, g);
-  return g;
-}
 export function inShape(s, x, y) {
   const b = bboxOf(s);
   if (x < b[0] || y < b[1] || x > b[2] || y > b[3]) return false;
@@ -835,22 +817,14 @@ export function simulateShot(hole, start, shot, opts = {}) {
   };
 
   let t = 0, step = 0, result = 'rest', landing = null, lipped = false, portalCool = 0, padCool = 0, plugged = false, skipCup = false;
-  const trees = hole.trees || [], walls = hole.walls || [], boxes = hole.boxes || [];
+  const walls = hole.walls || [], boxes = hole.boxes || [];
   const bumpers = hole.bumpers || [], movers = hole.movers || [], pads = hole.pads || [], portals = hole.portals || [];
 
-  const tgrid = treeGrid(trees);
+  // Trees (trunks, branches, leaves, bushes) are scenery only: the ball flies and rolls straight
+  // through them — no bounce, no stop, no deflection, no penalty. Real hazards (sand, water, OB,
+  // rough, slopes, greens) and man-made obstacles (walls, buildings, mini-golf pieces) still play.
   const obstacles = () => {
     const z = b.z;
-    const near = tgrid ? tgrid.cells.get(((Math.floor(b.x / TREE_CELL) + 4096) << 13) | (Math.floor(b.y / TREE_CELL) + 4096)) || NONE : trees;
-    for (const tr of near) {
-      if (z < tr.h) {
-        const r = z < 1.2 ? Math.max(0.6, tr.r * 0.38) : tr.r;
-        if (collideCircle(b, tr.x, tr.y, r, z < 1.2 ? 0.45 : 0.22)) {
-          if (z > 1.2) { b.vz *= 0.3; b.vx *= 0.55; b.vy *= 0.55; }
-          ev('tree', { kind: tr.kind });
-        }
-      }
-    }
     for (const w of walls) if (z < w.h && collideSeg(b, w.x1, w.y1, w.x2, w.y2, w.t || 0.6, w.rest ?? 0.72)) ev('wall');
     for (const bx of boxes) if (z < bx.h && collideBox(b, bx.x, bx.y, bx.hw, bx.hh, 0.5)) ev('box', { kind: bx.kind });
     for (const bp of bumpers) if (z < (bp.h || 1.5) && collideCircle(b, bp.x, bp.y, bp.r, bp.rest || 1.25)) ev('bumper', { kind: bp.kind });

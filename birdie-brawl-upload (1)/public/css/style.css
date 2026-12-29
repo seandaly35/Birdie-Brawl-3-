@@ -847,3 +847,5 @@ table.lb tr.cutline td { border-top: 2px dashed var(--red); color: var(--red); f
 .tour-form label.lbl.tf-check { flex-direction: row; justify-content: flex-start; align-items: center; }
 .tour-form input[type=checkbox] { width: 20px; height: 20px; padding: 0; margin: 0; flex: none; accent-color: var(--yellow); }
 .tf-cut legend label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+table.lb td.pos .cutpos { display: block; font-size: 10px; font-weight: 600; color: var(--muted); }
+.tf-cutnote { margin: 0 0 4px; font-size: 12px; }

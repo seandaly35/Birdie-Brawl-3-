@@ -66,53 +66,68 @@ await test('scores: a hole can never be replayed; strokes clamped; leaderboard s
   assert.equal(lb[lb.length - 1].name, 'D', 'players who have not started go last');
 });
 
-await test('full 4-round, 18-hole event with a 72-player field: Top 65 and ties cut, cut players locked out, winner crowned', () => {
+await test('full 4-round, 18-hole event, 72 players: nobody cut after R1, 36-hole Top 65 and ties cut after R2, only made-cut players play R3/R4', () => {
   const { T } = tours.create({ name: 'Big Field Open', course: 'r_augusta', rounds: 4, holes: 18, field: 100, cut: { on: true, rule: 'top65', ties: true }, tie: 'countback' }, null);
   const pars = parsOf(T);
   const ids = Array.from({ length: 72 }, (_, i) => tours.register(T, { name: `P${i + 1}` }).player.id);
   const skill = new Map(ids.map((id, i) => [id, i % 7]));
   const sc = (id) => (h) => pars[h] + Math.floor(rnd() * 3) - 1 + (skill.get(id) > 4 && rnd() < 0.3 ? 1 : 0);
   for (const id of ids) playRound(T, id, sc(id));
-  assert.equal(T.round, 2, 'round 2 opened automatically'); assert.ok(T.cutInfo.applied);
+  assert.equal(T.round, 2, 'round 2 opened automatically');
+  assert.equal(T.cutInfo, null, 'no cut after round 1');
+  assert.ok(T.players.every((p) => p.status === 'active'), 'nobody eliminated after round 1');
+  assert.equal(leaderboard(T).filter((r) => r.cut).length, 0);
+  for (const id of ids) assert.equal(tours.pending(T, T.players.find((p) => p.id === id)).length, 18, 'everyone has round 2 to play');
+  for (const id of ids) playRound(T, id, sc(id));
+  assert.equal(T.round, 3, 'round 3 opened'); assert.ok(T.cutInfo.applied); assert.equal(T.cutInfo.after, 2);
   const made = T.players.filter((p) => p.status === 'active'), cut = T.players.filter((p) => p.status === 'cut');
   assert.ok(made.length >= 65, `top 65 and ties (${made.length})`); assert.equal(made.length + cut.length, 72);
-  const tp = (p) => p.rounds[0].reduce((a, s, i) => a + s - pars[i], 0);
-  const worstMade = Math.max(...made.map(tp)), bestCut = Math.min(...cut.map(tp));
-  assert.ok(bestCut > worstMade, `everyone cut scored worse than everyone through (${worstMade} vs ${bestCut})`);
+  const tp36 = (p) => [0, 1].reduce((t, r) => t + p.rounds[r].reduce((a, s, i) => a + s - pars[i], 0), 0);
+  const worstMade = Math.max(...made.map(tp36)), bestCut = Math.min(...cut.map(tp36));
+  assert.ok(bestCut > worstMade, `cut on the cumulative 36-hole score (${worstMade} vs ${bestCut})`);
   assert.equal(T.cutInfo.line, worstMade);
-  const ranked = T.players.map((p) => tp(p)).sort((a, b) => a - b);
-  assert.equal(worstMade, ranked[64], 'line = 65th place score');
-  for (const p of cut) assert.equal(tours.recordHole(T, p.id, 0, 4), 'Not an active player.');
-  assert.deepEqual(tours.pending(T, cut[0]), []);
+  const ranked = T.players.map(tp36).sort((a, b) => a - b);
+  assert.equal(worstMade, ranked[64], 'line = 65th place after 36 holes; ties at the line all advance');
+  assert.ok(made.filter((p) => tp36(p) === worstMade).length >= 1);
+  for (const p of cut) { assert.equal(tours.recordHole(T, p.id, 0, 4), 'Not an active player.'); assert.deepEqual(tours.pending(T, p), []); assert.match(p.cutPos, /^T?\d+$/); }
   const lb = leaderboard(T);
   assert.ok(lb.filter((r) => r.cut === 'MISSED CUT').length === cut.length && lb.filter((r) => r.cut === 'CUT MADE').length === made.length);
   assert.ok(lb.findIndex((r) => r.status === 'cut') > lb.findIndex((r) => r.status === 'active' && r.cut === 'CUT MADE'), 'cut players listed below the field');
-  for (let r = 2; r <= 4; r++) { assert.equal(T.round, r); for (const p of made) playRound(T, p.id, sc(p.id)); }
+  for (let r = 3; r <= 4; r++) { assert.equal(T.round, r); for (const p of made) playRound(T, p.id, sc(p.id)); }
   assert.equal(T.status, 'complete'); assert.ok(T.winners.length >= 1);
   const fin = leaderboard(T);
   assert.equal(fin[0].pos, 1); assert.ok(fin[0].winner);
+  const best = Math.min(...made.map((p) => p.rounds.flat().reduce((a, s, i) => a + s - pars[i % 18], 0)));
+  assert.equal(fin[0].toPar, best, 'champion = lowest 72-hole total');
   assert.ok(fin.filter((r) => r.status === 'active').every((r) => r.rounds.every((x) => x && x.done)), 'made-cut players have four rounds');
-  assert.ok(fin.filter((r) => r.status === 'cut').every((r) => r.rounds[0] && !r.rounds[1]), 'cut players keep their round 1 only');
+  assert.ok(fin.filter((r) => r.status === 'cut').every((r) => r.rounds[0]?.done && r.rounds[1]?.done && !r.rounds[2] && !r.rounds[3] && r.cutPos), 'cut players keep R1 + R2 and their 36-hole position');
   for (let i = 1; i < made.length; i++) assert.ok(fin[i].toPar >= fin[i - 1].toPar || fin[i - 1].winner, 'sorted lowest first');
 });
 
-await test('cut options: Top 50%, custom N without ties, Top 50/70; small fields everyone makes it', () => {
-  const mk = (cut, n, scores) => {
-    const { T } = tours.create({ name: 'Cut', course: 'championship', rounds: 2, holes: 9, cut }, null);
+await test('cut options after round 2: Top 50%, custom N without ties, Top 50; cumulative scores decide; 2-round events have no cut', () => {
+  // r1/r2: strokes over par on hole 1 in each round
+  const mk = (cut, r1, r2, rounds = 3) => {
+    const { T } = tours.create({ name: 'Cut', course: 'championship', rounds, holes: 9, cut }, null);
     const pars = parsOf(T);
-    const ids = Array.from({ length: n }, (_, i) => tours.register(T, { name: `C${i}` }).player.id);
-    ids.forEach((id, i) => playRound(T, id, (h) => pars[h] + (h === 0 ? scores[i] : 0)));
+    const ids = r1.map((_, i) => tours.register(T, { name: `C${i}` }).player.id);
+    ids.forEach((id, i) => playRound(T, id, (h) => pars[h] + (h === 0 ? r1[i] : 0)));
+    assert.equal(T.cutInfo, null); assert.ok(T.players.every((p) => p.status === 'active'), 'nobody cut after round 1');
+    ids.forEach((id, i) => playRound(T, id, (h) => pars[h] + (h === 0 ? r2[i] : 0)));
     return T;
   };
-  let T = mk({ on: true, rule: 'half' }, 6, [0, 1, 1, 1, 2, 3]);
-  assert.equal(T.players.filter((p) => p.status === 'active').length, 4, 'top 3 of 6 + ties at the line (+1 x3)');
-  T = mk({ on: true, rule: 'custom', n: 3, ties: false }, 6, [0, 1, 1, 1, 2, 3]);
-  assert.equal(T.players.filter((p) => p.status === 'active').length, 3, 'exactly 3 with ties off (countback)');
-  T = mk({ on: true, rule: 'top50' }, 8, [0, 1, 2, 3, 4, 5, 6, 7]);
+  const act = (T) => T.players.filter((p) => p.status === 'active').map((p) => p.name);
+  let T = mk({ on: true, rule: 'half' }, [0, 0, 1, 1, 2, 3], [0, 1, 0, 0, 1, 3]);
+  assert.deepEqual(act(T), ['C0', 'C1', 'C2', 'C3'], 'top 3 of 6 on 36 holes + ties at the line (+1 x3)');
+  T = mk({ on: true, rule: 'custom', n: 3, ties: false }, [0, 0, 1, 1, 2, 3], [0, 1, 0, 0, 1, 3]);
+  assert.equal(act(T).length, 3, 'exactly 3 with ties off (countback)');
+  T = mk({ on: true, rule: 'custom', n: 1, ties: true }, [0, 4], [5, 0]);
+  assert.deepEqual(act(T), ['C1'], 'R1 leader who collapses in R2 misses: combined score counts');
+  T = mk({ on: true, rule: 'top50' }, [0, 1, 2, 3, 4, 5, 6, 7], [0, 0, 0, 0, 0, 0, 0, 0]);
   assert.equal(T.players.filter((p) => p.status === 'cut').length, 0, 'top 50 with 8 players: all through');
-  T = mk({ on: false, rule: 'half' }, 4, [0, 5, 6, 7]);
-  assert.equal(T.players.filter((p) => p.status === 'cut').length, 0, 'no cut');
-  assert.equal(T.cutInfo, null);
+  T = mk({ on: false, rule: 'half' }, [0, 5, 6, 7], [0, 0, 0, 0]);
+  assert.equal(T.players.filter((p) => p.status === 'cut').length, 0, 'no cut'); assert.equal(T.cutInfo, null);
+  const two = tours.create({ name: 'Two', course: 'championship', rounds: 2, holes: 9, cut: { on: true } }, null).T;
+  assert.equal(two.cut.on, false, 'a 2-round event has nothing to cut for');
 });
 
 await test('ties for first: sudden-death playoff, countback and shared titles', () => {
@@ -153,7 +168,12 @@ await test('host tools: close round (pick-ups / WD), restart reinstates everyone
   assert.equal(tours.closeRound(T), null);
   assert.equal(T.players.find((p) => p.id === c).status, 'wd', 'never teed off → WD');
   assert.equal(T.players.find((p) => p.id === b).rounds[0][1], pars[1] + 5, 'missing hole → pick-up');
-  assert.equal(T.round, 2); assert.equal(T.players.find((p) => p.id === b).status, 'cut');
+  assert.equal(T.round, 2); assert.equal(T.players.find((p) => p.id === b).status, 'active', 'no cut after round 1');
+  // pause between rounds: nothing happens until players come back; then the host closes round 2
+  playRound(T, a, (h) => pars[h]);
+  assert.equal(T.round, 2, 'round 2 waits for b');
+  assert.equal(tours.closeRound(T), null);
+  assert.equal(T.round, 3); assert.equal(T.players.find((p) => p.id === b).status, 'cut', 'cut after round 2');
   assert.equal(tours.reinstate(T, b), null); assert.equal(T.players.find((p) => p.id === b).status, 'active');
   tours.restart(T);
   assert.equal(T.round, 1); assert.ok(T.players.every((p) => p.status === 'active' && p.rounds.every((r) => r.every((x) => x == null))));
@@ -220,12 +240,12 @@ class Golfer {
 }
 const viewOf = async (g, id) => (await call(g.s, 'tour:view', { id, key: g.key })).view;
 
-let TID = null, host = null, golfers = [], made = [], cut = [];
+let TID = null, HOSTKEY = null, host = null, golfers = [], made = [], cut = [];
 await test('sockets: host creates a 4-round tournament (9-hole rounds), 4 players enter via the code, no double entry', async () => {
   host = new Golfer('Captain');
   const r = await call(host.s, 'tour:create', { settings: { name: 'Socket Masters', course: 'r_harbourtown', rounds: 4, holes: 9, field: 10, cut: { on: true, rule: 'half', ties: false }, tie: 'countback' }, name: 'Captain', color: '#ff0000' });
   assert.ok(r.ok, r.error);
-  TID = r.id; host.key = r.key; host.hostKey = r.hostKey; host.pin = r.pin; host.tpid = r.me.pid;
+  TID = r.id; HOSTKEY = r.hostKey; host.key = r.key; host.hostKey = r.hostKey; host.pin = r.pin; host.tpid = r.me.pid;
   golfers = [host, new Golfer('Birdie'), new Golfer('Bogey'), new Golfer('Eagle')];
   for (const g of golfers.slice(1)) await g.enter(TID);
   const again = await call(golfers[1].s, 'tour:enter', { id: TID, name: 'Birdie', key: golfers[1].key });
@@ -257,17 +277,35 @@ async function playSession(gs, label) {
   await until(() => gs.every((g, i) => g.ends > ends[i]), 240_000, `${label} session end`);
 }
 
-await test('round 1: one shared session saves every hole; the automatic cut (Top 50%) runs and round 2 opens', async () => {
+await test('round 1: one shared session saves every hole; NO cut after round 1 and round 2 opens for everyone', async () => {
   await playSession(golfers, 'R1');
   const v = await viewOf(host, TID);
-  assert.equal(v.round, 2, 'round 2 is open'); assert.ok(v.cutInfo?.applied, 'cut applied');
-  assert.equal(v.leaderboard.filter((r) => r.status === 'active').length, 2, 'Top 50% of 4 = 2 (ties off)');
-  assert.equal(v.leaderboard.filter((r) => r.cut === 'MISSED CUT').length, 2);
+  assert.equal(v.round, 2, 'round 2 is open'); assert.equal(v.cutInfo, null, 'no cut yet');
+  assert.equal(v.leaderboard.filter((r) => r.status === 'active').length, 4, 'all four players still in');
   assert.ok(v.leaderboard.every((r) => r.rounds[0]?.done && r.rounds[0].thru === 9), 'everyone has a full round 1 card');
-  assert.ok(golfers.some((g) => g.events.includes('cut')) && golfers.some((g) => g.events.includes('roundStart')), 'cut + round announcements pushed');
+  assert.ok(golfers.some((g) => g.events.includes('roundStart')) && !golfers.some((g) => g.events.includes('cut')), 'round announcement, no cut announcement');
   assert.ok(golfers[2].updates > 5, 'leaderboard pushed live during play');
-  const fin = golfers[0].final;
-  assert.ok(fin?.tour?.leaderboard?.length === 4, 'session ends on the tournament leaderboard');
+  assert.ok(golfers[0].final?.tour?.leaderboard?.length === 4, 'session ends on the tournament leaderboard');
+});
+
+await test('pause & resume between rounds, then round 2: everyone plays, the 36-hole cut (Top 50%) runs and round 3 opens', async () => {
+  // pause: everybody goes away, the tournament just waits
+  for (const g of golfers) g.close();
+  await wait(800);
+  let v = (await call(new Golfer('watcher').s, 'tour:view', { id: TID })).view;
+  assert.equal(v.round, 2); assert.equal(v.status, 'playing');
+  for (const g of golfers) { g.connect(); g.pid = null; }
+  await wait(400);
+  for (const g of golfers) { const me = (await call(g.s, 'tour:view', { id: TID, key: g.key })).me; assert.equal(me.pending.length, 9, `${g.name} resumes with round 2 to play`); }
+  await playSession(golfers, 'R2');
+  v = await viewOf(host, TID);
+  assert.equal(v.round, 3, 'round 3 is open'); assert.ok(v.cutInfo?.applied && v.cutInfo.after === 2, 'cut applied after round 2');
+  assert.ok(v.leaderboard.every((r) => r.rounds[0]?.done && r.rounds[1]?.done), 'everyone completed rounds 1 and 2');
+  const act = v.leaderboard.filter((r) => r.status === 'active'), out = v.leaderboard.filter((r) => r.status === 'cut');
+  assert.equal(act.length, 2, 'Top 50% of 4 = 2 (ties off)'); assert.equal(out.length, 2);
+  assert.ok(Math.max(...act.map((r) => r.toPar)) <= Math.min(...out.map((r) => r.toPar)), 'cut on the cumulative 36-hole score');
+  assert.ok(out.every((r) => r.cut === 'MISSED CUT' && r.cutPos), 'missed-cut players keep their 36-hole position');
+  assert.ok(golfers.some((g) => g.events.includes('cut')), 'cut announcement pushed');
 });
 
 await test('cut players cannot play on; made players continue; host disconnects and the event carries on', async () => {
@@ -293,19 +331,19 @@ await test('cut players cannot play on; made players continue; host disconnects 
   assert.ok(r.ok, r.error);
   for (const o of players.slice(1)) assert.ok((await o.session(TID, r.state.code)).ok);
   assert.ok((await startRoom(g)).ok);
-  await until(async () => ((await viewOf(players[players.length - 1], TID)).leaderboard.find((x) => x.id === g.tpid).rounds[1]?.thru || 0) >= 3, 120_000, 'three holes saved');
+  await until(async () => ((await viewOf(players[players.length - 1], TID)).leaderboard.find((x) => x.id === g.tpid).rounds[2]?.thru || 0) >= 3, 120_000, 'three holes saved');
   g.idle = true; g.close();
   await until(async () => (await (await fetch(`${URL}/api/room/${r.state.code}`)).json()).phase === 'finished', 300_000, 'session to finish');
   await wait(300);
   let vv = await viewOf(players[players.length - 1], TID);
   const gRow = vv.leaderboard.find((x) => x.id === g.tpid);
-  assert.ok(gRow.rounds[1].thru >= 3 && gRow.rounds[1].thru < 9, `scores kept after dropping out (thru ${gRow.rounds[1].thru})`);
-  assert.equal(vv.round, 2, 'round 2 stays open while a player still has holes to play');
+  assert.ok(gRow.rounds[2].thru >= 3 && gRow.rounds[2].thru < 9, `scores kept after dropping out (thru ${gRow.rounds[2].thru})`);
+  assert.equal(vv.round, 3, 'round 3 stays open while a player still has holes to play');
   const g2 = new Golfer(g.name);
   const re = await call(g2.s, 'tour:rejoin', { id: TID, name: g.name, pin: g.pin });
   assert.ok(re.ok, re.error);
   g2.key = re.key; g2.tpid = re.me.pid; g2.pin = g.pin;
-  assert.equal(re.me.pending.length, 9 - gRow.rounds[1].thru, 'rejoin restores progress: only the unplayed holes are left');
+  assert.equal(re.me.pending.length, 9 - gRow.rounds[2].thru, 'rejoin restores progress: only the unplayed holes are left');
   players[0] = g2; made[made.indexOf(g)] = g2;
   const before = g2.ends;
   const s2 = await g2.session(TID);
@@ -314,31 +352,29 @@ await test('cut players cannot play on; made players continue; host disconnects 
   assert.ok(st2.ok, st2.error);
   await until(() => g2.ends > before, 240_000, 'catch-up session');
   vv = await viewOf(g2, TID);
-  assert.equal(vv.leaderboard.find((x) => x.id === g2.tpid).rounds[1].thru, 9, 'round 2 card completed');
-  assert.equal(vv.round, 3, 'round 3 opened once every made-cut player finished');
+  assert.equal(vv.leaderboard.find((x) => x.id === g2.tpid).rounds[2].thru, 9, 'round 3 card completed');
+  assert.equal(vv.round, 4, 'round 4 opened once every made-cut player finished');
 });
 
-await test('server restart mid-tournament: everything restored from disk, then rounds 3 and 4 complete with a champion', async () => {
+await test('server restart mid-tournament: everything restored from disk, then the final round completes with a champion', async () => {
   const before = await viewOf(made[0], TID);
   for (const g of golfers) g.close?.();
   await stopServer();
   await startServer();
   for (const g of made) { g.connect(); await wait(100); }
   const after = await viewOf(made[0], TID);
-  assert.equal(after.round, 3); assert.equal(after.status, before.status);
+  assert.equal(after.round, 4); assert.equal(after.status, before.status);
   assert.deepEqual(after.leaderboard.map((r) => [r.id, r.strokes, r.status]), before.leaderboard.map((r) => [r.id, r.strokes, r.status]), 'identical leaderboard after restart');
   for (const g of made) { const me = (await call(g.s, 'tour:view', { id: TID, key: g.key })).me; assert.ok(me && me.status === 'active', 'device keys still valid'); }
-  await playSession(made, 'R3');
-  let v = await viewOf(made[0], TID);
-  assert.equal(v.round, 4);
+  for (const g of made) g.pid = null;
   await playSession(made, 'R4');
-  v = await viewOf(made[0], TID);
+  const v = await viewOf(made[0], TID);
   assert.equal(v.status, 'complete', v.status);
   assert.equal(v.winners.length, 1, 'countback produces one champion');
   const champ = v.leaderboard[0];
   assert.ok(champ.winner && champ.posLabel === '1');
   assert.ok(champ.rounds.every((x) => x?.done), 'champion has all four rounds');
-  assert.ok(v.leaderboard.filter((r) => r.status === 'cut').every((r) => r.rounds[0]?.done && !r.rounds[1]), 'cut players keep their round 1 score only');
+  assert.ok(v.leaderboard.filter((r) => r.status === 'cut').every((r) => r.rounds[0]?.done && r.rounds[1]?.done && !r.rounds[2] && !r.rounds[3]), 'cut players keep their round 1 + 2 scores only');
   assert.ok(made.some((g) => g.events.includes('complete')), 'winner announcement pushed');
   const r = await made[0].session(TID);
   assert.equal(r.ok, false, 'no more play once complete');
@@ -346,12 +382,14 @@ await test('server restart mid-tournament: everything restored from disk, then r
   assert.equal(list.list.length, 1); assert.equal(list.list[0].status, 'complete');
 });
 
-await test('delete: host removes the tournament for everyone', async () => {
-  const h = made.find((g) => g.tpid === host.tpid) || host;
-  const del = await call(h.s, 'tour:host', { id: TID, key: h.key, hostKey: h.hostKey, action: 'delete' });
-  const r = del.ok ? del : await call(made[0].s, 'tour:host', { id: TID, key: made[0].key, action: 'delete' });
-  if (!del.ok) assert.match(r.error || '', /host/);
-  if (del.ok) assert.equal((await call(made[0].s, 'tour:view', { id: TID })).ok, false);
+await test('delete: only the host can delete; then it is gone for everyone', async () => {
+  const x = new Golfer('outsider'); await wait(200);
+  const notHost = made.find((g) => g.tpid !== host.tpid);
+  if (notHost) assert.equal((await call(x.s, 'tour:host', { id: TID, key: notHost.key, hostKey: 'nope', action: 'delete' })).ok, false, 'a player who is not the host cannot delete');
+  const del = await call(x.s, 'tour:host', { id: TID, hostKey: HOSTKEY, action: 'delete' });
+  assert.ok(del.ok && del.deleted, del.error);
+  assert.equal((await call(x.s, 'tour:view', { id: TID })).ok, false);
+  x.close();
 });
 
 for (const g of golfers) g.close?.();

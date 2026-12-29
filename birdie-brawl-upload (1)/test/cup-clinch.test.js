@@ -97,11 +97,14 @@ await test('LIVE: 3 v 3 singles — Red clinches mid-round; the match still runn
   assert.ok(f.clinched, 'ended by clinch');
   // round 1: Red's two good golfers win, the idle pair halve → 2.5–0.5
   assert.deepEqual(f.rounds[0].result, { R: 2.5, B: 0.5 });
-  // round 2 stopped as soon as Red's two singles were decided: 4.5–0.5; the idle match was NOT scored
-  assert.deepEqual(f.points, { R: 4.5, B: 0.5 });
+  // round 2 stops the moment Red can no longer be caught. Blue has 0.5 with 3 points left, so ONE more
+  // Red win (3.5 vs a possible 2.5) already clinches it — if both Red singles end on the same hole it is 4.5.
+  // Either way, matches still running are stopped and score nothing.
+  assert.ok([3.5, 4.5].includes(f.points.R) && f.points.B === 0.5, `clinch score ${f.points.R}-${f.points.B}`);
   assert.ok(f.rounds[1].stopped, 'round 2 was cut short');
   const stoppedM = f.rounds[1].matches.filter((m) => m.stopped);
-  assert.equal(stoppedM.length, 1, 'one match was still running'); assert.equal(stoppedM[0].result, null, 'and it scored nothing');
+  assert.equal(stoppedM.length, f.points.R === 3.5 ? 2 : 1, 'the matches still running were stopped');
+  for (const m of stoppedM) assert.equal(m.result, null, 'and they scored nothing');
   assert.ok(f.rounds[1].holeIdx < 4, `stopped before the last hole (after hole ${f.rounds[1].holeIdx + 1} of 5)`);
   // nobody got a W/L/H for the stopped match
   const idleRed = T.R.find((id) => id !== red[0].id && id !== red[1].id), pr = f.players.find((p) => p.id === idleRed);

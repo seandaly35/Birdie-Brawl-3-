@@ -25,6 +25,8 @@ export const CUT_RULES = {
   custom: { label: 'Top N', n: (_f, c) => c.n },
 };
 export const TIE_RULES = { playoff: 'Sudden-death playoff', countback: 'Card countback (last round, back 9, 6, 3, 1)', share: 'Share the title' };
+// the cut is made on the cumulative 36-hole score after round 2 (so tournaments need 3+ rounds)
+export const CUT_ROUND = 2;
 export const FORMATS = { stroke: 'Stroke play', stableford: 'Stableford points' };
 
 const now = () => Date.now();
@@ -102,7 +104,7 @@ export function leaderboard(T) {
       rounds: r.t.per.map((x) => (x.thru ? { s: x.strokes, toPar: x.strokes - x.par, pts: x.pts, thru: x.thru, done: x.complete } : null)),
       strokes: r.t.strokes, toPar: r.t.toPar, pts: r.t.pts, started: r.started, pos, roundStatus,
       cut: T.cutInfo?.applied && T.cut?.on ? (r.p.status === 'cut' ? 'MISSED CUT' : r.p.status === 'active' ? 'CUT MADE' : null) : null,
-      winner: winners.has(r.p.id),
+      winner: winners.has(r.p.id), cutPos: r.p.cutPos || null,
     };
   });
   // tied positions get a "T"
@@ -151,6 +153,7 @@ export function cleanSettings(s, prev = {}) {
     n: Math.max(1, Math.min(FIELD_MAX, Math.round(Number(ci.n) || prev.cut?.n || 10))),
     ties: ci.ties === undefined ? (prev.cut ? prev.cut.ties !== false : true) : !!ci.ties,
   };
+  if (rounds <= CUT_ROUND) cut.on = false; // nothing left to cut for
   const tie = TIE_RULES[s.tie] ? s.tie : prev.tie || 'playoff';
   const name = clean(s.name, 40) || prev.name || `${COURSES[course].name} Championship`;
   return { name, course, rounds, holes, field, format, cut, tie };
@@ -226,8 +229,8 @@ export const tours = {
 
   updateSettings(T, s) {
     if (T.players.some((p) => p.rounds.some((r) => r.some((x) => x != null)))) {
-      // once play has started only the cut and the tie-break can change (and only before round 2)
-      if (T.round > 1 && T.players.some((p) => p.rounds[1]?.some((x) => x != null))) return { error: 'Round 2 has started — settings are locked.' };
+      // once play has started only the cut and the tie-break can change (and only before round 3)
+      if (T.round > CUT_ROUND && T.players.some((p) => p.rounds[CUT_ROUND]?.some((x) => x != null))) return { error: `Round ${CUT_ROUND + 1} has started — settings are locked.` };
       const n = cleanSettings({ ...T, cut: s.cut, tie: s.tie }, T);
       T.cut = n.cut; T.tie = n.tie;
       if (T.cutInfo?.applied) this.applyCut(T, true);
@@ -301,7 +304,7 @@ export const tours = {
   advance(T) {
     const r = T.round, events = [{ type: 'roundEnd', round: r }];
     log(T, `🏁 Round ${r} complete`);
-    if (r === 1 && T.cut?.on && T.rounds > 1) { const c = this.applyCut(T); events.push({ type: 'cut', ...c }); }
+    if (r === CUT_ROUND && T.cut?.on && T.rounds > CUT_ROUND) { const c = this.applyCut(T); events.push({ type: 'cut', ...c }); }
     if (r < T.rounds) {
       T.round = r + 1; T.status = 'playing';
       log(T, `▶️ Round ${T.round} is open`);
@@ -315,7 +318,7 @@ export const tours = {
   applyCut(T, quiet = false) {
     const pool = T.players.filter((p) => p.status === 'active' || (quiet && p.status === 'cut'));
     for (const p of pool) p.status = 'active';
-    const ranked = pool.map((p) => ({ p, k: scoreKey(T, totals(T, p)), cb: countbackKeys({ ...T, round: 1 }, p) }))
+    const ranked = pool.map((p) => ({ p, k: scoreKey(T, totals(T, p)), cb: countbackKeys({ ...T, round: CUT_ROUND }, p) }))
       .sort((a, b) => a.k - b.k || cmpKeys(a.cb, b.cb));
     const N = Math.max(1, CUT_RULES[T.cut.rule].n(ranked.length, T.cut));
     let made;
@@ -323,10 +326,12 @@ export const tours = {
     else if (T.cut.ties !== false) { const line = ranked[N - 1].k; made = ranked.filter((x) => x.k <= line); }
     else made = ranked.slice(0, N);
     const keep = new Set(made.map((x) => x.p.id));
+    // everyone keeps the 36-hole position they had when the cut was made
+    ranked.forEach((x, i) => { const first = ranked.findIndex((y) => y.k === x.k); const tied = ranked.filter((y) => y.k === x.k).length > 1; x.p.cutPos = `${tied ? 'T' : ''}${first + 1}`; });
     for (const x of ranked) x.p.status = keep.has(x.p.id) ? 'active' : 'cut';
     const lineK = made[made.length - 1]?.k ?? 0;
-    T.cutInfo = { applied: true, rule: cutLabel(T.cut), n: N, made: made.length, missed: ranked.length - made.length, line: T.format === 'stableford' ? -lineK : lineK, format: T.format };
-    if (!quiet) log(T, `✂️ The cut (${T.cutInfo.rule}) fell at ${T.format === 'stableford' ? `${T.cutInfo.line} pts` : fmtPar(lineK)}: ${made.length} made it, ${T.cutInfo.missed} missed`);
+    T.cutInfo = { applied: true, after: CUT_ROUND, rule: cutLabel(T.cut), n: N, made: made.length, missed: ranked.length - made.length, line: T.format === 'stableford' ? -lineK : lineK, format: T.format };
+    if (!quiet) log(T, `✂️ The 36-hole cut (${T.cutInfo.rule}) fell at ${T.format === 'stableford' ? `${T.cutInfo.line} pts` : fmtPar(lineK)}: ${made.length} made it, ${T.cutInfo.missed} missed`);
     return T.cutInfo;
   },
 
@@ -401,7 +406,7 @@ export const tours = {
 
   // host restarts: every score is wiped and everyone (including cut players) is back in
   restart(T) {
-    for (const p of T.players) { p.rounds = freshCard(T); if (p.status !== 'removed') p.status = 'active'; }
+    for (const p of T.players) { p.rounds = freshCard(T); p.cutPos = null; if (p.status !== 'removed') p.status = 'active'; }
     Object.assign(T, { status: 'open', round: 1, cutInfo: null, playoff: null, winners: [], resultText: null, completedAt: null });
     log(T, '🔄 Host restarted the tournament — all scores cleared');
     emit(T, [{ type: 'restart' }]);
@@ -409,7 +414,7 @@ export const tours = {
   reinstate(T, pid) {
     const p = T.players.find((x) => x.id === pid);
     if (!p || p.status !== 'cut') return 'That player is not cut.';
-    if (T.round > 2 || T.status === 'complete') return 'Too late to reinstate.';
+    if (T.round > CUT_ROUND + 1 || T.status === 'complete' || T.players.some((x) => x.rounds[CUT_ROUND]?.some((v) => v != null))) return 'Too late to reinstate — round 3 has started.';
     p.status = 'active'; log(T, `↩️ Host reinstated ${p.name}`); emit(T, [{ type: 'settings' }]); return null;
   },
   removePlayer(T, pid) {

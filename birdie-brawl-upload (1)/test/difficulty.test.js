@@ -290,8 +290,9 @@ async function rounds(root, isNew, skill, courses = ['championship', 'r_augusta'
 const fmt = (r) => `${r.per18 >= 0 ? '+' : ''}${r.per18.toFixed(1)} per 18 · fairways ${Math.round(r.fairways * 100)}% · ${r.putts.toFixed(2)} putts/hole · holed from off the green ${Math.round(r.noPutt * 100)}% of holes · PERFECT ${Math.round(r.perfect * 100)}% · PERFECT PERFECT ${Math.round(r.pp * 100)}% · overswings ${Math.round(r.over * 100)}%`;
 await test('BALANCE: noticeably harder than before, skill still wins, great shots still happen', async () => {
   const now = {};
-  for (const sk of ['pro', 'avg', 'novice']) { now[sk] = await rounds('..', true, sk); log(`now · ${sk}: ${fmt(now[sk])}`); }
-  assert.ok(now.novice.per18 > now.avg.per18 + 3 && now.novice.per18 > now.pro.per18 + 3 && now.pro.per18 < now.avg.per18 + 4, 'better timing = better scores (allowing for a short sample)');
+  for (const sk of ['pro', 'avg', 'novice']) { now[sk] = await rounds('..', true, sk, ['championship', 'r_augusta', 'tropical', 'r_bethpage']); log(`now · ${sk}: ${fmt(now[sk])}`); }
+  // trees are scenery now (no more tree trouble for wild shots), so the novice/average gap is smaller than it was
+  assert.ok(now.novice.per18 > now.avg.per18 + 1 && now.novice.per18 > now.pro.per18 + 3 && now.avg.per18 > now.pro.per18 + 2, 'better timing = better scores (allowing for a short sample)');
   assert.ok(now.avg.perfect > 0.15 && now.avg.perfect < 0.5, 'PERFECT is an achievement, not the default');
   assert.ok(now.avg.pp > 0.02 && now.avg.pp < 0.16, 'PERFECT PERFECT is rare but real');
   assert.ok(now.pro.per18 > -8, 'even a sharp player has to work for birdies');

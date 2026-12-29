@@ -127,7 +127,7 @@ export function initTournaments(ctx) {
         <label class="lbl">Scoring<select name="format"><option value="stroke" ${s.format === 'stroke' ? 'selected' : ''}>Stroke play</option><option value="stableford" ${s.format === 'stableford' ? 'selected' : ''}>Stableford points</option></select></label>
         <label class="lbl">If tied for first<select name="tie">${TIE_OPTS.map(([k, t]) => `<option value="${k}" ${k === s.tie ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       </div>
-      <fieldset class="tf-cut"><legend><label><input type="checkbox" name="cuton" ${s.cut.on ? 'checked' : ''}> ✂️ Cut after round 1</label></legend>
+      <fieldset class="tf-cut"><legend><label><input type="checkbox" name="cuton" ${s.cut.on ? 'checked' : ''}> ✂️ Cut after round 2 (36-hole total)</label></legend><p class="muted tf-cutnote">Everyone plays rounds 1 and 2. The cut uses each player's combined score; only players who make it play rounds 3 and 4. Needs 3 or 4 rounds.</p>
         <div class="tf-row">
           <label class="lbl">Who advances<select name="cutrule">${CUT_OPTS.map(([k, t]) => `<option value="${k}" ${k === s.cut.rule ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
           <label class="lbl" data-custom>Number of players<input name="cutn" type="number" min="1" max="100" value="${s.cut.n}"></label>
@@ -139,6 +139,7 @@ export function initTournaments(ctx) {
       <p class="err" data-err></p>`;
     const q = (n) => f.querySelector(`[name="${n}"]`);
     const sync = () => {
+      const few = +q('rounds').value < 3; q('cuton').disabled = few; if (few) q('cuton').checked = false;
       f.querySelector('[data-custom]').classList.toggle('hidden', q('cutrule').value !== 'custom');
       f.querySelector('.tf-cut').classList.toggle('off', !q('cuton').checked);
       const c = COURSES[q('course').value];
@@ -191,7 +192,7 @@ export function initTournaments(ctx) {
     if (v.cutInfo?.applied && v.cut.on) {
       const cb = el('div', 'card cut-banner');
       const meRow = T.me && v.leaderboard.find((r) => r.id === T.me.pid);
-      cb.innerHTML = `✂️ <b>Cut: ${esc(v.cutInfo.rule)}</b> — line at <b>${v.cutInfo.format === 'stableford' ? `${v.cutInfo.line} pts` : fmtPar(v.cutInfo.line)}</b>. ${v.cutInfo.made} made it, ${v.cutInfo.missed} missed.${meRow ? ` <span class="${meRow.status === 'cut' ? 'bad' : 'good'}">${meRow.status === 'cut' ? 'You missed the cut.' : meRow.status === 'active' ? 'You made the cut! ✅' : ''}</span>` : ''}`;
+      cb.innerHTML = `✂️ <b>36-hole cut: ${esc(v.cutInfo.rule)}</b> — line at <b>${v.cutInfo.format === 'stableford' ? `${v.cutInfo.line} pts` : fmtPar(v.cutInfo.line)}</b>. ${v.cutInfo.made} made it, ${v.cutInfo.missed} missed.${meRow ? ` <span class="${meRow.status === 'cut' ? 'bad' : 'good'}">${meRow.status === 'cut' ? 'You missed the cut.' : meRow.status === 'active' ? 'You made the cut! ✅' : ''}</span>` : ''}`;
       b.append(cb);
     }
     b.append(leaderboardCard(v));
@@ -251,7 +252,7 @@ export function initTournaments(ctx) {
       const lv = el('button', 'btn btn-ghost', 'Leave session'); lv.onclick = async () => { await leaveRoom(); show('tour'); renderTour(); }; a.append(lv);
     }
     a.append(el('div', 'ta-me', `You: ${me.name} · ${row?.started ? `${row.posLabel} · ${v.format === 'stableford' ? `${row.pts} pts` : fmtPar(row.toPar)} · ${row.roundStatus}` : 'not started yet'}${me.status === 'cut' ? ' · MISSED CUT' : ''}`));
-    if (me.status === 'cut') a.append(el('p', 'muted', 'You missed the cut — your round 1 score stays on the leaderboard. Only the host can reinstate you or restart.'));
+    if (me.status === 'cut') a.append(el('p', 'muted', 'You missed the cut — your round 1 and 2 scores stay on the leaderboard. Only the host can reinstate you or restart.'));
     else if (v.status === 'complete') a.append(el('p', 'muted', 'Tournament complete — see the final standings below.'));
     else if (v.status === 'playoff' && !v.playoff.ids.includes(me.pid)) a.append(el('p', 'muted', 'Playoff in progress — watch the leaderboard.'));
     else if (me.pending?.length || v.status === 'playoff') {
@@ -280,9 +281,9 @@ export function initTournaments(ctx) {
     const wrap = el('div', 'lb-scroll');
     const stb = v.format === 'stableford';
     let html = `<table class="lb"><thead><tr><th>Pos</th><th class="lb-name">Player</th>${Array.from({ length: v.rounds }, (_, i) => `<th class="${i + 1 === v.round && v.status !== 'complete' ? 'cur' : ''}">R${i + 1}</th>`).join('')}<th>Tot</th><th>${stb ? 'Pts' : 'To par'}</th><th>Behind</th><th>Status</th></tr></thead><tbody>`;
-    // projected cut line during round 1
+    // projected cut line during rounds 1 and 2 (cumulative score)
     let cutAfter = -1;
-    if (v.cut.on && v.round === 1 && v.rounds > 1 && !v.cutInfo?.applied) {
+    if (v.cut.on && v.round <= 2 && v.rounds > 2 && !v.cutInfo?.applied) {
       const act = v.leaderboard.filter((r) => r.status === 'active' && r.started);
       const N = v.cut.rule === 'custom' ? v.cut.n : v.cut.rule === 'half' ? Math.ceil(v.leaderboard.filter((r) => r.status === 'active').length / 2) : +v.cut.rule.slice(3);
       if (N < act.length) { const line = act[N - 1]; const key = (r) => (stb ? -r.pts : r.toPar); const last = v.cut.ties !== false ? act.filter((r) => key(r) <= key(line)).pop() : line; cutAfter = v.leaderboard.indexOf(last); }
@@ -292,7 +293,7 @@ export function initTournaments(ctx) {
       const cls = [mine ? 'me' : '', r.status !== 'active' ? 'out' : '', r.winner ? 'win' : ''].join(' ');
       const rs = r.rounds.map((x, k) => `<td class="${k + 1 === v.round && v.status !== 'complete' ? 'cur' : ''}">${x ? (stb ? x.pts : x.s) + (x.done ? '' : `<sup>${x.thru}</sup>`) : '–'}</td>`).join('');
       const behind = r.behind == null ? '' : r.behind === 0 ? '—' : stb ? `${r.behind}` : `${r.behind}`;
-      html += `<tr class="${cls}"><td class="pos">${r.winner ? '🏆' : esc(r.posLabel)}</td><td class="lb-name"><i style="background:${esc(r.color)}"></i>${esc(r.name)}${r.cut === 'CUT MADE' ? ' <small class="good">✓ cut</small>' : ''}</td>${rs}<td>${r.started ? (stb ? r.pts : r.strokes) : '–'}</td><td class="tp ${!stb && r.toPar < 0 ? 'under' : ''}">${r.started ? (stb ? `${r.pts}` : fmtPar(r.toPar)) : '–'}</td><td>${behind}</td><td class="st">${esc(r.cut === 'MISSED CUT' ? 'MISSED CUT' : r.roundStatus)}</td></tr>`;
+      html += `<tr class="${cls}"><td class="pos">${r.winner ? '🏆' : esc(r.posLabel)}${r.status === 'cut' && r.cutPos ? `<small class="cutpos" title="Position after 36 holes">${esc(r.cutPos)}</small>` : ''}</td><td class="lb-name"><i style="background:${esc(r.color)}"></i>${esc(r.name)}${r.cut === 'CUT MADE' ? ' <small class="good">✓ cut</small>' : ''}</td>${rs}<td>${r.started ? (stb ? r.pts : r.strokes) : '–'}</td><td class="tp ${!stb && r.toPar < 0 ? 'under' : ''}">${r.started ? (stb ? `${r.pts}` : fmtPar(r.toPar)) : '–'}</td><td>${behind}</td><td class="st">${esc(r.cut === 'MISSED CUT' ? 'MISSED CUT' : r.roundStatus)}</td></tr>`;
       if (i === cutAfter) html += `<tr class="cutline"><td colspan="${6 + v.rounds}">✂️ projected cut (${esc(v.cutLabel)})</td></tr>`;
     });
     html += '</tbody></table>';
@@ -341,7 +342,7 @@ export function initTournaments(ctx) {
     const v = await getView(id); if (!v?.cutInfo) return;
     const mine = cred(id).key && v.leaderboard.find((r) => r.name === cred(id).name);
     const top = v.leaderboard.filter((r) => r.status === 'active').slice(0, 5);
-    overlay(`<div class="ov-title">✂️ The Cut</div><div class="ov-sub">${esc(v.name)} · after round 1 · ${esc(v.cutInfo.rule)}</div>
+    overlay(`<div class="ov-title">✂️ The Cut</div><div class="ov-sub">${esc(v.name)} · after round 2 (36 holes) · ${esc(v.cutInfo.rule)}</div>
       <div class="cut-line">Cut line: <b>${v.cutInfo.format === 'stableford' ? `${v.cutInfo.line} pts` : fmtPar(v.cutInfo.line)}</b><br>${v.cutInfo.made} made the cut · ${v.cutInfo.missed} missed</div>
       ${mine ? `<div class="cut-you ${mine.status === 'cut' ? 'bad' : 'good'}">${mine.status === 'cut' ? '❌ MISSED CUT' : '✅ CUT MADE'}</div>` : ''}
       <div class="res-list">${top.map((r) => `<div class="res-row"><span class="rk">${esc(r.posLabel)}</span><span class="nm">${esc(r.name)}</span><span class="tot">${v.format === 'stableford' ? r.pts : fmtPar(r.toPar)}</span></div>`).join('')}</div>`);
